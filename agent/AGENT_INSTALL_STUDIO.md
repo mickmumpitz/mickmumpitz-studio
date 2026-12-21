@@ -24,18 +24,24 @@ Do the 4 parts in order. Do one step at a time. Finish each step before you star
    - Windows on Arm PC: it must be Python 3.12 or 3.13 (ARM64). From then on, start every install_studio.py command with
      `py -3.13` (or `py -3.12`) instead of `python`.
 2. Run: `python "PACK/agent/install_studio.py"`
-   It changes nothing. It prints a plan. Read its first lines:
+   It changes nothing. Read its first lines:
    - `DO_THIS_NOW`: do exactly this.
    - `problems`: if not empty, explain each one to the user in plain words and stop until they fixed it. A problem may say
      which command to use next (for example `py -3.13 ...`): use exactly that.
    - `fixes`: problems you may fix yourself. For each: say its `ask` and wait. On yes: run `run`, then `check`, then `then`.
-   - `say_to_user`: read these lines to the user. They say what this computer is and **which ComfyUI fits it**. Remember that ComfyUI line for part 2.
-   - `questions`: ask them one at a time (questions that belong together may go in one message). Each has `ask` (say this) and
-     `then` (what to do with the answer). A question that needs the user to do something first (make a folder) goes in a
-     normal chat message on its own: that takes a minute, and a question form can time out.
-3. Run the same command again with the options from the answers (no `--yes`): the plan ends with a code. The user confirms by replying with that code themselves; then run it once more with `--yes --confirm <their code>`. The installer checks that the code is in one of the user's own chat messages (or asks for it at a console prompt) and refuses otherwise. Example:
-   `python "PACK/agent/install_studio.py" --films "D:\My H3R films" --allow-downloads --yes --confirm cedar-olive-42`
-   (a fresh-user test: with nobody answering, the agent's question tool answered itself and the installer ran on someone else's ComfyUI. The code is made for exactly these options, works once and for 2 hours; other options need a new plan and code. No reply is not a yes.)
+   - `next_question`: while something is still open, the installer gives one question and no plan. Ask its `ask` in a normal
+     chat message of your own (the user may have to make a folder first, and a question form can time out), wait for the
+     answer, and run the same command again with the option its `then` names. Repeat until no question is left.
+     Folders the user already named in their first message: pass them right away (`--new-comfyui "<folder>"` or
+     `--comfyui "<folder>"`, `--films "<folder>"`), so those questions are not asked again.
+   - `plan_for_user`: comes once, when nothing is left to ask. Show it word for word. It says what this computer is,
+     **which ComfyUI fits it** (remember that for part 2), what will be downloaded and changed, and ends with the question
+     whether to install.
+3. When the user answers yes to the plan themselves, run the same command once more with `--yes`. Example:
+   `python "PACK/agent/install_studio.py" --films "D:\My H3R films" --allow-downloads --yes`
+   The installer reads the yes from the user's own chat message (or asks for it at a console prompt) and refuses otherwise:
+   a question, a change or no reply is not a yes. Other options need a new plan. (A fresh-user test: with nobody answering,
+   the agent's question tool answered itself and the installer ran on someone else's ComfyUI.)
    It takes a few minutes.
    The two Python environments (`h3r_env` for the agents, `h3r_voice_env` for the voices, about 6 GB each, about 12 GB together; the installer checks the free disk space first) go to a local
    folder that is never synced: `%LOCALAPPDATA%\H3R\` on Windows, `~/.local/share/h3r/` on Linux and DGX Spark. `--env "<folder>/h3r_env"`
@@ -48,13 +54,13 @@ Do the 4 parts in order. Do one step at a time. Finish each step before you star
    - `"comfyui": "clean"`: part 1 already downloaded the right ComfyUI for this computer and unpacked it. Go to step 4.
    - `"comfyui": "existing"`: go to step 3.
    - No file (the user hadn't decided): ask "Do you already have ComfyUI on this computer, or should I set up a clean one for H3R?"
-     Then run the installer again with `--comfyui "<folder>"` or `--new-comfyui "<empty folder the user made>"` and, after the user's code, `--yes --confirm <code>`.
+     Then run the installer again with `--comfyui "<folder>"` or `--new-comfyui "<empty folder the user made>"` and, after the user's yes to the new plan, `--yes`.
 2. If the clean setup could not download or unpack: show the user the `error` text. It says what to do.
 3. **Existing ComfyUI:** read the sentences the installer gave about it (version, on Windows on Arm whether it is the ARM64 build,
    and which of the pack's models it already has). Tell the user how many models are already there and how many GB are still
    needed. Files in another folder: say where they belong; the user moves them.
    - Version older than 0.45.0, or an x64 build on Windows on Arm: tell the user. Ask: update it yourself, or set up a clean one?
-     Clean one: they make an empty folder; run the installer with `--new-comfyui "<folder>"`, then `--yes --confirm <the user's code>`.
+     Clean one: they make an empty folder; run the installer with `--new-comfyui "<folder>"`, then, after their yes to the plan, `--yes`.
 4. Ask the user to start ComfyUI (a clean one: double-click the `run_nvidia_gpu` file listed in `start_with`) and to tell you
    the address it shows (usually http://127.0.0.1:8188; a render port set for the studio comes first: `doctor` without an address
    checks that one and names it). To check that it runs, use the Mumpitz Setup tool `doctor` with that

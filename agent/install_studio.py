@@ -860,23 +860,20 @@ def node_packs_step(a, films, m, done, fresh=False):
 
 # ---- the user's yes, recorded (fresh-user test): with nobody answering, Hermes's question tool answers itself ("decide
 # yourself"); the setup agent then made a films folder, searched the disk, picked another user's running ComfyUI and ran this script
-# with --allow-downloads --yes, and the script accepted it. Now --yes needs --confirm <code>: a run without --yes prints the plan and a
-# code made for exactly these options; only the user's own reply with that code is a yes. One use, 2 hours, other options = new code.
-CONFIRM_WORDS = ("amber", "basil", "cedar", "delta", "ember", "fjord", "garnet", "harbor", "iris", "juniper", "kelp", "lagoon", "maple",
-                 "nectar", "olive", "pepper", "quartz", "raven", "saffron", "tundra", "umber", "violet", "willow", "yarrow", "zephyr",
-                 "acorn", "birch", "comet", "dune", "fern", "glacier", "heron", "indigo", "jasper", "koala", "lumen", "meadow", "nova",
-                 "orchid", "pebble", "quill", "ridge", "sierra", "thistle", "upland", "valley", "walnut", "yonder")
+# with --allow-downloads --yes, and the script accepted it. Now a run without --yes prints the plan and remembers its options; --yes
+# installs only when the options are the same and the user's own newest chat message, written after that plan, is a yes. Nothing to
+# type but "yes": 2 hours, other options = a new plan. (Earlier versions asked the user to type a code back.)
 CONFIRM_HOURS = 2
 CONFIRM_KEYS = ("comfyui", "new_comfyui", "films", "new_films", "env", "allow_downloads", "install_node_packs", "comfy_port", "keep_llm",
                 "no_voices", "move_skill", "update_nodes", "no_update_nodes", "hermes_home", "replace_entry", "compress_at")
 
 
-PLAN_RULE = ("show plan_for_user to the user word for word, with nothing added or removed. It is the installer's own text and the "
-             "code belongs to exactly that text. If a WILL line does not match what the user said, do not ask for the code: change "
-             "the options and run the installer again for a new plan.")
+PLAN_RULE = ("show plan_for_user to the user word for word, with nothing added or removed. It is the installer's own text. If a "
+             "WILL line does not match what the user said, do not ask for the yes: change the options and run the installer again "
+             "for a new plan.")
 
 
-def will_lines(a, est, plan, cfg, home, update, voice_env, pk_download=False):
+def will_lines(a, est, plan, cfg, home, update, voice_env, pk_download=False, comfy_line=None):
     """Every decision this run will carry out, in plain words, made from the options themselves (never from the agent's words):
     WILL REPLACE / WILL KEEP / WILL DOWNLOAD / WILL CHANGE."""
     out = []
@@ -903,11 +900,13 @@ def will_lines(a, est, plan, cfg, home, update, voice_env, pk_download=False):
     if not foreign and not est.get("ok") and not est.get("repoint"):
         out.append(f"WILL CHANGE: Hermes gets the entries mumpitz-setup and mumpitz-studio in {cfg} (config.yaml is backed up first).")
     if pk_download:
-        out.append("WILL DOWNLOAD: Python packages for the agent's environment (torch and the studio's packages, up to about 6 GB, "
-                   "from the Python package servers).")
+        out.append(f"WILL DOWNLOAD: Python packages for the agent's environment into {plan.get('python_env')} (torch and the "
+                   "studio's packages, up to about 6 GB, from the Python package servers).")
     if voice_env and not (update and os.path.isfile(env_python(voice_env))):
-        out.append("WILL DOWNLOAD: Python packages for the voices' environment (about 6 GB).")
-    if getattr(a, "new_comfyui", None) and plan.get("comfyui", {}).get("build"):
+        out.append(f"WILL DOWNLOAD: Python packages for the voices' environment into {voice_env} (about 6 GB).")
+    if comfy_line:                                   # the exact file, version and size (said once, here)
+        out.append("WILL DOWNLOAD: " + comfy_line.replace("A clean ComfyUI will be set up in ", "a clean ComfyUI into ", 1))
+    elif getattr(a, "new_comfyui", None) and plan.get("comfyui", {}).get("build"):
         out.append(f"WILL DOWNLOAD: a clean ComfyUI ({plan['comfyui']['build']}) into {a.new_comfyui}.")
     if getattr(a, "install_node_packs", False) and plan.get("node_packs_missing"):
         out.append("WILL DOWNLOAD: the node packs " + ", ".join(x["pack"] for x in plan["node_packs_missing"]) + " from GitHub.")
@@ -943,104 +942,97 @@ def plan_sha(plan_text):
     return hashlib.sha256(str(plan_text).replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
 
-def _code_for(core, salt, psha=None):
-    """The code for these options AND, when given, this exact plan text: other words = another code."""
-    import hashlib
-    if psha:
-        core = {**core, "plan_sha": psha}
-    d = hashlib.sha256((salt + json.dumps(core, sort_keys=True)).encode()).digest()
-    return f"{CONFIRM_WORDS[d[0] % len(CONFIRM_WORDS)]}-{CONFIRM_WORDS[d[1] % len(CONFIRM_WORDS)]}-{d[2] % 90 + 10}"
-
-
 def make_confirm(home, core, plan_text=None):
-    """A new code for this plan (the earlier one is replaced), bound to the options and to the exact plan text the user is
-    shown. Kept in the Hermes home; None when it can't be written."""
-    import secrets
-    salt = secrets.token_hex(8)
-    psha = plan_sha(plan_text) if plan_text is not None else None
+    """Remember this plan (its options and the exact text the user is shown) in the Hermes home; an earlier one is replaced.
+    True, or None when it can't be written."""
     try:
         with open(_confirm_file(home), "w", encoding="utf-8") as f:
-            json.dump({"core": core, "salt": salt, "plan_sha": psha, "made": dt.datetime.now().isoformat(timespec="seconds"),
-                       "made_ts": time.time()}, f)
+            json.dump({"core": core, "plan_sha": plan_sha(plan_text) if plan_text is not None else None,
+                       "made": dt.datetime.now().isoformat(timespec="seconds"), "made_ts": time.time()}, f)
     except OSError:
         return None
-    return _code_for(core, salt, psha)
+    return True
 
 
-def check_confirm(home, core, given):
-    """None when `given` is the code of the last plan with exactly these options (and young enough), else why not."""
-    if not given:
-        return "no --confirm code"
+def check_confirm(home, core, given=None):
+    """None when the last plan had exactly these options, is young enough, and the user's own newest message since then is a
+    yes (or a person typed yes at a console prompt); else why not. given: the old --confirm code, no longer used."""
     try:
         rec = json.load(open(_confirm_file(home), encoding="utf-8"))
     except (OSError, ValueError):
-        return ("no confirmed plan is stored for this Hermes home: either no plan was made here, or an earlier run with this "
-                "code used it up (an older installer spent the code at its start, also when that run was then stopped). Make the "
-                "plan again (run without --yes) and ask the user for its new code")
+        return ("no plan is stored for this Hermes home: either none was made here, or it was installed already. Make the plan "
+                "again (run without --yes), show it to the user and wait for their yes")
     if rec.get("core") != core:
-        return "the options differ from the plan the user confirmed (run without --yes again; it makes a new code)"
+        return "the options differ from the plan the user saw (run without --yes again and show the new plan)"
     try:
         age = (dt.datetime.now() - dt.datetime.fromisoformat(rec["made"])).total_seconds() / 3600
     except (KeyError, ValueError):
         age = 99
     if age > CONFIRM_HOURS:
-        return f"the code is older than {CONFIRM_HOURS} hours (run without --yes again)"
-    code = _code_for(core, rec["salt"], rec.get("plan_sha"))
-    if " ".join(str(given).lower().split()).replace(" ", "-") != code:
-        return "that is not the code of this plan"
-    # (A test chat: the agent typed the code it had read from the dry run; the user never saw it): the code must also
-    # be in one of the user's OWN messages written after the plan, or typed by a person at a console prompt
-    said = user_said_code(home, code, rec.get("made_ts") or 0)
+        return f"the plan is older than {CONFIRM_HOURS} hours (run without --yes again and show the new plan)"
+    # (A test chat: the agent confirmed a plan the user never saw): the yes must be the user's OWN message written after the
+    # plan, or typed by a person at a console prompt
+    said = user_said_yes(home, rec.get("made_ts") or 0)
     if said is True:
         return None
     if said is None and _interactive():
         try:
-            typed = input(f"Type the code from the plan to confirm it (it ends with a number): ")
+            typed = input("Install this plan? Type yes to install: ")
         except EOFError:
             typed = ""
-        if " ".join(typed.lower().split()).replace(" ", "-") == code:
-            return None
-        return "the code typed at the prompt does not match"
+        return None if is_yes(typed) else "not confirmed at the prompt"
     if said is None:
-        return ("the code could not be checked against the user's own messages (no chat history readable here). Run the same "
-                "command yourself in a terminal; it asks you to type the code")
-    return ("the code is not in any of the user's own messages since the plan. Show the user the plan WITH its code line and "
-            "wait until THEY write the code in the chat")
+        return ("the user's yes could not be read from their own messages (no chat history readable here). Run the same command "
+                "yourself in a terminal; it asks you to type yes")
+    return ("the user's newest message since the plan is not a yes. Show the user the plan and wait until THEY answer yes in the "
+            "chat; a question, a change or no reply is not a yes")
 
 
-def user_said_code(home, code, since):
-    """True when a user message in this Hermes home's chat store (state.db, read-only) written after `since` contains the
-    code; False when the store is readable and none does; None when there is no readable store. Only that match is used: no message
-    text is printed or kept."""
+_YES_RE = re.compile(r"\b(yes|yep|yeah|yup|ok|okay|go|go ahead|do it|install|proceed|confirm|confirmed|continue|sure|correct|"
+                     r"looks good|all good|sounds good|fine|ja|jo|jawohl|passt|los)\b", re.I)
+_NO_RE = re.compile(r"\b(no|nope|not|don't|dont|do not|stop|wait|cancel|change|instead|but|nein|nicht|aber|warte)\b|\?", re.I)
+
+
+def is_yes(text):
+    """A plain yes: a yes word and nothing that takes it back or asks something (no, not, but, change, wait, a question mark)."""
+    s = " ".join(str(text or "").split())
+    return bool(s) and len(s) <= 200 and bool(_YES_RE.search(s)) and not _NO_RE.search(s)
+
+
+def user_said_yes(home, since):
+    """True when the user's newest own message in this Hermes home's chat store (state.db, read-only) written after `since` is
+    a plain yes; False when the store is readable and it is not (or there is none yet); None when there is no readable store.
+    Only that answer is used: no message text is printed or kept."""
     p = os.path.join(home, "state.db")
     if not os.path.isfile(p):
         return None
-    want = re.sub(r"[^a-z0-9]", "", code.lower())
     try:
         import sqlite3
         con = sqlite3.connect(f"file:{os.path.abspath(p)}?mode=ro", uri=True, timeout=5)
         try:
-            rows = con.execute("SELECT content FROM messages WHERE role = 'user' AND timestamp >= ? ORDER BY id DESC LIMIT 200",
+            rows = con.execute("SELECT content FROM messages WHERE role = 'user' AND timestamp >= ? ORDER BY id DESC LIMIT 1",
                                (float(since) - 5,)).fetchall()
             # the chat program's question card: the user's own answer is stored in its tool result ("answered"; a timed-out
             # question is "unanswered" and never counts)
             try:            # a store without tool names still has the user's own messages
                 cards = con.execute("SELECT content FROM messages WHERE role = 'tool' AND tool_name = 'clarify' AND timestamp >= ? "
-                                    "ORDER BY id DESC LIMIT 50", (float(since) - 5,)).fetchall()
+                                    "ORDER BY id DESC LIMIT 1", (float(since) - 5,)).fetchall()
             except Exception:  # noqa: BLE001
                 cards = []
         finally:
             con.close()
     except Exception:  # noqa: BLE001
         return None
-    said = [str(r[0] or "") for r in rows]
+    if rows:
+        return is_yes(rows[0][0])
     for c in cards:
         try:
-            said += [json.dumps(x.get("user_response")) for x in json.loads(c[0] or "{}").get("responses") or []
-                     if x.get("status") == "answered"]
+            ans = [x.get("user_response") for x in json.loads(c[0] or "{}").get("responses") or [] if x.get("status") == "answered"]
         except (ValueError, AttributeError):
-            pass
-    return any(want in re.sub(r"[^a-z0-9]", "", s.lower()) for s in said)
+            ans = []
+        if ans:
+            return is_yes(ans[-1] if isinstance(ans[-1], str) else json.dumps(ans[-1]))
+    return False
 
 
 # ------------------------------------------------------------------ the install as a background job
@@ -1177,11 +1169,11 @@ def _status_cmd():
     return f'"{sys.executable}" "{os.path.abspath(__file__)}" --status ' + " ".join(args)
 
 
-# (A test chat: after the user typed the code, the model called no tool and wrote a made-up tool result as its message;
+# (A test chat: after the user confirmed, the model called no tool and wrote a made-up tool result as its message;
 # the install ran only when the user asked whether it had run)
-CODE_NEXT = ("When the user replies with the code: your very next step is this same command with --yes --confirm <their code>, no "
-             "other tool and no message first. Never write a tool result or its output yourself: only the real command installs, "
-             "and you say what it answered. The installer checks that the code is in the user's own message; no reply is not a yes.")
+YES_NEXT = ("When the user answers yes: your very next step is this same command with --yes added, no other tool and no message "
+            "first. Never write a tool result or its output yourself: only the real command installs, and you say what it answered. "
+            "The installer reads the yes from the user's own message; a question, a change or no reply is not a yes.")
 
 
 def status_answer(home):
@@ -1196,7 +1188,7 @@ def status_answer(home):
                               "minutes, then run this --status command again. Never start the install a second time meanwhile.")
     elif st == "interrupted":
         out["DO_THIS_NOW"] = ("The install was interrupted (the computer restarted or the process was stopped). Tell the user and ask "
-                              "them to reply 'continue'. On their reply run the same --yes --confirm command again with the SAME code: "
+                              "them to reply 'continue'. On their reply run the same --yes command again: "
                               "it continues where it stopped (what is done stays done; half-made parts are repaired).")
     else:
         out["result"] = rec.get("result")
@@ -2460,7 +2452,7 @@ def main():
         except ValueError:
             res = {"output": text[-3000:]}
         if err:
-            res = {**res, "ok": False, "error": err + "; run the same command again with the same code (it continues)"}
+            res = {**res, "ok": False, "error": err + "; run the same command again (it continues)"}
         rec.update(state="done" if rc == 0 and not err else "failed", result=res,
                    ended=dt.datetime.now().isoformat(timespec="seconds"), step="finished")
         _job_write(home, rec)
@@ -2474,11 +2466,13 @@ def main():
 
 def _main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--yes", action="store_true", help="install; needs --confirm with the code the USER typed back")
+    ap.add_argument("--yes", action="store_true", help="install the plan the user said yes to (their own chat message after the plan)")
     ap.add_argument("--status", action="store_true", help="what the background install is doing")
     ap.add_argument("--foreground", action="store_true", help="install in this process, not as a background job")
     ap.add_argument("--job-child", action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--confirm", help="the code from the plan, as the user typed it in their own reply")
+    ap.add_argument("--confirm", help="no longer needed (earlier versions asked for a code); ignored")
+    ap.add_argument("--answered", action="append", default=[], metavar="KEY",
+                    help="a question of the plan the user answered without a new option (its 'then' names the key): not asked again")
     ap.add_argument("--hermes-home")
     ap.add_argument("--comfy-port", type=int, default=8188)
     ap.add_argument("--films", help="the films folder: 'default' = <Videos>/Mumpitz Studio (made by the installer on --yes, after "
@@ -2931,8 +2925,10 @@ def _main():
             say.append("ComfyUI lacks node packs the workflows use: " + "; ".join(f"{x['pack']} ({x.get('license', '?')})"
                                                                               for x in tp["missing"]) + ".")
             if not getattr(a, "install_node_packs", False):
-                plan["ask_user"].append({"ask": "Shall I install these node packs (the tested versions from GitHub, their licences "
-                                                "listed above, plus their Python packages into ComfyUI's own Python)?",
+                plan["ask_user"].append({"ask": "ComfyUI lacks node packs the workflows use: "
+                                                + "; ".join(f"{x['pack']} ({x.get('license', '?')})" for x in tp["missing"])
+                                                + ". Shall I install them (the tested versions from GitHub, plus their Python "
+                                                "packages into ComfyUI's own Python)?",
                                          "then": "yes: add --install-node-packs. no: nothing to add"})
         elif a.new_comfyui and casset:
             plan["node_packs_missing"] = [{"pack": x["pack"], "license": x.get("license"), "source": f"https://github.com/{x['repo']}"}
@@ -2955,7 +2951,8 @@ def _main():
         for x in sk["edited"] + sk["rivals"]:
             say.append(f"Another skill about H3R is installed: {x['folder']} ({x['name']}: {x['description'][:90]}). It may compete "
                        "with the H3R skills. Do you want it moved to a backup? (nothing is deleted)")
-            plan["ask_user"].append({"ask": f"Move the skill {x['folder']} to a backup?",
+            plan["ask_user"].append({"ask": f"Another skill about H3R is installed in Hermes: {x['folder']} ({x['name']}). It may "
+                                            "compete with the H3R skills. Move it to a backup? (nothing is deleted)",
                                      "then": f"yes: add --move-skill \"{x['folder']}\". no: nothing to add"})
         try:                                             # a slow chat model reload after each render, as a choice
             cur_at = compress_at_of(open(os.path.join(home, "config.yaml"), encoding="utf-8").read())
@@ -2972,7 +2969,10 @@ def _main():
                            "takes it off the card, and when it comes back it reads the whole chat again at processor speed (minutes "
                            f"for a long chat). Hermes can shorten long chats earlier, from {COMPRESS_AT_SUGGEST} tokens on, so a "
                            "reload reads less; older parts of the chat are then kept as a summary.")
-                plan["ask_user"].append({"ask": f"Shall Hermes shorten long chats from {COMPRESS_AT_SUGGEST} tokens on?",
+                plan["ask_user"].append({"ask": f"Part of the chat model runs on the processor ({split[0]} of {split[1]} GB on the "
+                                                "card), so after each render it reads the whole chat again slowly. Shall Hermes "
+                                                f"shorten long chats from {COMPRESS_AT_SUGGEST} tokens on (older parts are kept as "
+                                                "a summary)?",
                                          "then": f"yes: add --compress-at {COMPRESS_AT_SUGGEST}. no: nothing to add"})
         if not a.no_packages:
             say += [n for n in pk_notes if "Windows on Arm" in n or "No NVIDIA" in n]
@@ -2982,36 +2982,72 @@ def _main():
         say += csay
         say = list(dict.fromkeys(say))                   # no line twice ("This ComfyUI is running now ..." came twice)
         # (A chat: the user said "keep them" three times; the agent showed its own plan line "the entries stay" while the command
-        # replaced them.) The plan states every decision first, made from the options themselves, and the code belongs to it.
-        will = will_lines(a, est, plan, cfg, home, update, voice_env,
+        # replaced them.) The plan states every decision first, made from the options themselves.
+        _cl = next((x for x in say if x.startswith("A clean ComfyUI will be set up in ")), None)
+        will = will_lines(a, est, plan, cfg, home, update, voice_env, comfy_line=_cl,
                           pk_download=not a.no_packages and not env_req_same(os.path.abspath(a.env), req_stamp(torch_spec, torch_idx, pk)))
         plan["decisions"] = will
+        # each thing once: what a WILL line already says (the Hermes entries, the skills, the environments' folders, the clean
+        # ComfyUI) is left out of the plain lines
+        _wtxt = " ".join(will)
+        _dup = (("Hermes gets two new entries in ", "Hermes gets the studio's entries in ", "The H3R skills are updated.")
+                + (("The agent's Python environment goes to ",) if "for the agent's environment into" in _wtxt else ())
+                + (("A clean ComfyUI will be set up in ", "ComfyUI for this computer: ") if _cl else ()))
+        _vprefix = f"The voices get their own Python environment in {voice_env} (about 6 GB of packages)."
+        _say = []
+        for x in say:
+            if x.startswith(_dup):
+                continue
+            if voice_env and x.startswith(_vprefix) and "for the voices' environment into" in _wtxt:
+                x = x[len(_vprefix):].strip()            # its notes stay, the folder and size are in the WILL line
+                if not x:
+                    continue
+            _say.append(x)
+        say = _say
         _head = ["- " + say[0]] if update and say else []          # an update keeps its headline as the plan's first line
-        plan_text = show_path("\n".join(_head + will + ["- " + x for x in say[len(_head):]]))
-        code = make_confirm(home, _confirm_core(a, home), plan_text) if not problems and not fixes and not foreign_open else None
-        code_line = f"If all of this is right, reply with the code {code} (it confirms exactly this plan)." if code else None
-        if code and not plan["ask_user"]:
-            say.append(code_line)
-            plan_text += "\n- " + show_path(code_line)
+        # (questions first, one per run): an answer that adds no option ("yes, that folder is fine") is passed back as
+        # --answered <key>, so the same question is not asked again; another wording or other options = a new key
+        import hashlib as _hl
+        for _q in plan["ask_user"]:
+            _q["key"] = _hl.sha1(str(_q.get("ask")).encode("utf-8")).hexdigest()[:6]
+            _q["then"] = str(_q.get("then") or "").replace("nothing to add", f"add --answered {_q['key']}")
+            if "--answered" not in _q["then"] and "stop here" not in _q["then"]:
+                _q["then"] += f". An answer that needs none of these options: add --answered {_q['key']}"
+        plan["ask_user"] = [_q for _q in plan["ask_user"] if _q["key"] not in (a.answered or [])]
+        asking = bool(plan["ask_user"]) and not problems and not fixes
+        ready = not problems and not fixes and not foreign_open and not plan["ask_user"]
+        yes_line = "Shall I install this? Reply yes to start; anything you want changed, tell me first."
+        plan_text = show_path("\n".join(_head + ["- " + x for x in will] + ["- " + x for x in say[len(_head):]]))
+        if ready:
+            ready = bool(make_confirm(home, _confirm_core(a, home), plan_text))
+        if ready:
+            plan_text += "\n\n" + yes_line
         if plan["ask_user"]:                             # questions added after the first ones (node packs, chat length, ...)
             plan["how_to_ask"] = HOW_TO_ASK
+        _n = len(plan["ask_user"])
         out = {"DO_THIS_NOW": ("For each item in fixes: say its ask to the user and wait. On yes: run its run command, then its "
                                "check, then its then command. On no: stop." if fixes else
                                "Tell the user each line of problems in plain words and stop. Run this script again when they say it's fixed."
                                if problems else
-                               ("1. Show plan_for_user to the user word for word, with nothing added or removed, in your own chat message as plain text: no summary, no rewording, never inside a picker, menu or choice tool (those time out and the user never reads the plan). 2. Ask the questions as plain text in your message, "
-                                "one per message, and wait for each answer (no picker or choice tool). 3. An answer that adds an option, "
-                                "or changes one: run the same command again with it (no --yes) and start at 1 with the new plan. "
-                                "Otherwise show confirm_line unchanged, under the plan. 4. " + CODE_NEXT if plan["ask_user"] else
-                                "1. Show plan_for_user to the user word for word, with nothing added or removed, in your own chat message as plain text: no summary, no rewording, never inside a picker, menu or choice tool (those time out and the user never reads the plan). It ends with the confirmation code. 2. " + CODE_NEXT)),
+                               # (A test: the whole plan was shown again after every answer, five times for four questions.) Questions
+                               # first; the plan comes once, when nothing is left to ask.
+                               ("Do not show a plan yet. Ask the user next_question.ask as plain text in your own message (no picker "
+                                "or choice tool), add nothing but one short line on why you ask if it helps, and wait for their own "
+                                "answer. Then run the same command again (no --yes) with the option its 'then' names. "
+                                + (f"About {_n} questions are left; " if _n > 1 else "This is the last question; ")
+                                + "the full plan comes once, after the last answer." if asking else
+                                "1. Show plan_for_user to the user word for word, with nothing added or removed, in your own chat "
+                                "message as plain text: no summary, no rewording, never inside a picker, menu or choice tool (those "
+                                "time out and the user never reads the plan). It ends with the question whether to install. "
+                                "2. Wait for the user's own answer. A change they ask for: run the same command again (no --yes) with "
+                                "it and show the new plan. 3. " + YES_NEXT)),
                "problems": [show_path(x) for x in problems],
                "fixes": show_paths(fixes),
-               "say_to_user": [show_path(x) for x in say[:len(_head)] + will + say[len(_head):]],
-               "plan_for_user": plan_text,
-               "plan_rule": PLAN_RULE,
-               "questions": show_paths(plan["ask_user"]),
-               **({"confirm_line": show_path(code_line)} if code and plan["ask_user"] else {}),
-               "details": plan}
+               **({"next_question": show_paths(plan["ask_user"][:1])[0], "questions_left": _n} if asking else
+                  {"say_to_user": [show_path(x) for x in say[:len(_head)] + will + say[len(_head):]] + ([yes_line] if ready else []),
+                   "plan_for_user": plan_text, "plan_rule": PLAN_RULE,
+                   "questions": show_paths(plan["ask_user"])}),
+               **({} if asking else {"details": plan})}
         print(json.dumps(out, indent=1))
         return 1 if problems else 0
     core = _confirm_core(a, home)
@@ -3026,12 +3062,12 @@ def _main():
         print(json.dumps({**status_answer(home), "note": "this plan was already installed; its result is above"}, indent=1))
         return 0 if job.get("state") == "done" else 1
     if why:
-        print(json.dumps({"DO_THIS_NOW": "Stop. Run the same command without --yes, show the user the plan, and wait for THEIR reply "
-                                         "with the code. No reply or an automatic answer is not a yes.",
-                          "problems": [f"--yes refused: {why}. The installer runs only after the user confirmed the plan with its code "
-                                       "in their own reply."], "ok": False}, indent=1))
+        print(json.dumps({"DO_THIS_NOW": "Stop. Run the same command without --yes, show the user the plan, and wait for THEIR own "
+                                         "yes. No reply or an automatic answer is not a yes.",
+                          "problems": [f"--yes refused: {why}. The installer runs only after the user said yes to the plan in their "
+                                       "own reply."], "ok": False}, indent=1))
         return 1
-    # (The env build timed out inside one tool call and the one-time code was gone): the code stays valid
+    # (The env build timed out inside one tool call and the one-time confirmation was gone): the plan stays confirmed
     # until this plan has finished; a chat (no terminal) gets the install as a background job it checks with --status
     long_steps = (not a.no_packages or bool(voice_env) or bool(casset)
                   or os.environ.get("H3R_INSTALL_BACKGROUND") == "1")      # the switch: tests of the background job
@@ -3046,7 +3082,7 @@ def _main():
                                         "15 to 45 minutes; I'll keep you posted."),
                           "DO_THIS_NOW": "Tell the user tell_user. Then run status_command about every two minutes, say its step in "
                                          "one line, and when its state is done act on its result. If it says interrupted, ask the "
-                                         "user to reply 'continue' and run this same command again with the same code."}, indent=1))
+                                         "user to reply 'continue' and run this same command again."}, indent=1))
         return 0
     if a.job_child:
         _JOB["path"] = _job_path(home)
