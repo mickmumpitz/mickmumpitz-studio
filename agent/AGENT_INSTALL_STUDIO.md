@@ -8,9 +8,10 @@ Do the 4 parts in order. Do one step at a time. Finish each step before you star
    that belong together may go in one message.
 2. **Ask before** every install, download, file change and restart. Say what it is, how big, and where it goes.
 3. **Folders are the user's job.** Never create a folder outside the pack. Ask the user to make it and to tell you the path.
-4. **Never** delete files, run as administrator, change security settings, log in anywhere, or start/stop/update ComfyUI yourself.
-   When ComfyUI must restart, ask the user to do it. If they ask you to do it: say it is two clicks for them (close the ComfyUI
-   window, then double-click its start file again), because its window and any running jobs are on their screen.
+4. **Never** delete files, run as administrator, change security settings, log in anywhere, or update ComfyUI.
+   Starting and restarting ComfyUI is your job once the Mumpitz Setup tools are connected: `comfyui(action='start')` or
+   `comfyui(action='restart')`, with one short line to the user first. It handles only the ComfyUI the setup installed or
+   checked. Before the tools are connected (part 1), or when the tool says it can't: ask the user to do it.
 5. Run only the commands written here or in `PACK/workflows/AGENT_INSTALL.md`.
 6. Talk simply. Short sentences. Explain a new word the first time (ComfyUI = the program that makes the images and videos).
    Say only what the step and the plan's `say_to_user` give you. No side remarks about files or folders you noticed, no notes
@@ -61,8 +62,8 @@ Do the 4 parts in order. Do one step at a time. Finish each step before you star
    needed. Files in another folder: say where they belong; the user moves them.
    - Version older than 0.45.0, or an x64 build on Windows on Arm: tell the user. Ask: update it yourself, or set up a clean one?
      Clean one: they make an empty folder; run the installer with `--new-comfyui "<folder>"`, then, after their yes to the plan, `--yes`.
-4. Ask the user to start ComfyUI (a clean one: double-click the `run_nvidia_gpu` file listed in `start_with`) and to tell you
-   the address it shows (usually http://127.0.0.1:8188; a render port set for the studio comes first: `doctor` without an address
+4. Start ComfyUI with `comfyui(action='start')` (it opens in its own window; when the tool says it can't, ask the user to
+   start it: a clean one by double-clicking the `run_nvidia_gpu` file listed in `start_with`). Its address is the one `doctor` names (usually http://127.0.0.1:8188; a render port set for the studio comes first: `doctor` without an address
    checks that one and names it). To check that it runs, use the Mumpitz Setup tool `doctor` with that
    address and `wait_seconds=120` (it waits while ComfyUI starts and finds the ComfyUI folder from part 1 by itself).
    Use `doctor` for this after every ComfyUI restart; port tools like netstat can show it wrongly.

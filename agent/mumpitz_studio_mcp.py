@@ -11,7 +11,7 @@ MCP over stdio (JSON-RPC 2.0, one message per line), stdlib only, plus cv2 / onn
 Environment: H3R_PUBLIC (see Modes), H3R_STUDIO_HOME (where movies are stored, default <project>/09_STUDIO), H3R_RENDER_PORT, H3R_FFMPEG.
 
 Safety, enforced here and not left to the model: only local servers; the agent queues only on the configured render server
-(H3R_RENDER_PORT); it never interrupts, clears or restarts ComfyUI and waits while other people's jobs are in its queue; files are
+(H3R_RENDER_PORT); it never interrupts or clears other people's jobs, restarts only the ComfyUI the setup recorded (the comfyui tool) and waits while other people's jobs are in its queue; files are
 written only inside the studio home; nothing deleted, downloaded or installed.
 Modes (H3R_PUBLIC):
   default (unset or 1) = public: render port default 8188 (the user's own ComfyUI), the Amateur Hour texture off unless asked.
@@ -65,6 +65,7 @@ CHECK_DIR = HERE                                     # check_clip.py + face_aura
 COORD = os.environ.get("H3R_GPU_LOG") or os.path.join(HOME, "gpu_bookings.md")   # optional shared GPU booking log (read; written only with --live-booking)
 FFMPEG_OLD = ""
 import h3r_files as hf                               # noqa: E402 (needs HERE on sys.path, above)
+import h3r_comfy as hc                               # noqa: E402
 FFMPEG = hf.find_ffmpeg(FFMPEG_OLD, home=HOME)                  # H3R_FFMPEG, the setup profile, an older bin/, the films folder's bin, PATH
 # Public is the default, so a user who sets nothing gets the safe behaviour. In-house: H3R_PUBLIC=0, or the marker file (never shipped).
 INHOUSE_MARKER = os.environ.get("H3R_INHOUSE_MARKER") or os.path.join(PROJ, "H3R_INHOUSE.txt")
@@ -1517,8 +1518,8 @@ def _queue_and_wait_inner(api, timeout_s=2400, base=None, _retrying=False):
         _stall_log(BASE, pid, str(e), "stopped, gave up" if gone else "did not stop")
         raise RenderStalled(
             ("The render stopped responding twice. " if gone else "The render stopped responding and ComfyUI does not react to "
-             "a stop. ") + "Please restart ComfyUI (close its window and start it again the way you usually do), then tell me to "
-            "try again. Nothing is lost: the shot stays planned.") from None
+             "a stop. ") + "ComfyUI needs a restart: call comfyui(action='restart', force=true), then try the same tool again "
+            "(say one line to the user that you restart it). Nothing is lost: the shot stays planned.") from None
     finally:
         _own_job(None, BASE)
 
@@ -3457,8 +3458,9 @@ def _book(kind, text):
 
 
 # After one picture job the image ComfyUI held 41 GB of Windows commit even after /free; the machine had
-# 0.9 GB commit left of 181 GB (error 1450 territory) while "free RAM" still read 8 GB. Only a ComfyUI restart gave it back. The
-# studio never restarts a server: below COMMIT_MIN_GB it says so once and the user chooses (restart ComfyUI, or try anyway).
+# 0.9 GB commit left of 181 GB (error 1450 territory) while "free RAM" still read 8 GB. Only a ComfyUI restart gave it back.
+# Below COMMIT_MIN_GB the studio restarts the ComfyUI the setup recorded by itself when nothing runs in it (a test film: the
+# user had to close and start it by hand in the middle of an unattended run); a ComfyUI it may not touch: the user chooses.
 COMMIT_MIN_GB = float(os.environ.get("H3R_COMMIT_MIN_GB", "16"))
 
 
@@ -3483,18 +3485,101 @@ def _commit_free_gb():
         return None
 
 
+def _comfy_choices():
+    """The ComfyUI the setup recorded for this films folder ({} = none: nothing is started or stopped)."""
+    return hc.choices(_sysf("h3r_setup_choices.json")) if PUBLIC else {}
+
+
+def _comfy_reset(base):
+    """After a stop or start of a ComfyUI: nothing is loaded there any more."""
+    _LAST_MODELS[base] = None
+    _JOB_KIND_AT.pop(base, None)
+    _FREED_AT.pop(base, None)
+    _OI_TYPES.pop(base, None)
+    _ONCE.discard("commit_low")
+
+
+def comfyui(action="status", force=False):
+    """Start, stop or restart the studio's own ComfyUI (the one the setup recorded, on the render port); status says whether
+    it runs and how much memory it holds. Another ComfyUI on that port is left alone."""
+    if not LIVE:
+        return {"ok": True, "dry_run": True, "tell_user": "Dry run: ComfyUI is not started or stopped."}
+    foreign = len(_foreign_jobs(BASE))
+    run, _wait = hc.queue(RENDER_PORT)
+    res = hc.control(action, _comfy_choices(), RENDER_PORT, force=bool(force), own_running=max((run or 0) - foreign, 0),
+                     foreign=foreign, log=_sysf("comfyui.log"))
+    if res.get("ok") and res.get("action") in ("stop", "restart", "start"):
+        _comfy_reset(BASE)
+    return res
+
+
+_AUTO_RESTART = {"at": 0.0}
+
+
 def _commit_heads_up():
-    """None, or a one-time question when Windows commit is low. Asked once per studio session: on 'try anyway' the agent calls the
-    tool again and it runs; after a ComfyUI restart the headroom is back and nothing is said."""
+    """None, or a one-time question when Windows commit is low. First the studio's own idle ComfyUI is restarted (that gives
+    the memory back) and the user hears it in one line; the question comes only when that is not possible or did not help."""
     cf = _commit_free_gb()
-    if cf is None or cf >= COMMIT_MIN_GB or not _once("commit_low"):
+    if cf is None or cf >= COMMIT_MIN_GB:
         return None
+    ch = _comfy_choices()
+    can = False
+    if ch:
+        try:
+            st = hc.state(ch, RENDER_PORT)
+            can = bool(st["running"] and st["ours"])
+            idle = can and not st.get("jobs_running") and not st.get("jobs_waiting")
+            # only when ComfyUI itself holds the memory, and not again within ten minutes (then something else holds it)
+            if idle and (st.get("gb") or 0) >= 8 and time.time() - _AUTO_RESTART["at"] > 600:
+                _AUTO_RESTART["at"] = time.time()
+                r = hc.control("restart", ch, RENDER_PORT, log=_sysf("comfyui.log"))
+                if r.get("ok"):
+                    _comfy_reset(BASE)
+                    cf2 = _commit_free_gb()
+                    note = (f"Memory was low ({cf:.0f} GB left, ComfyUI held {st.get('gb'):.0f} GB from earlier jobs), so I restarted "
+                            f"ComfyUI; that took about {r.get('seconds')} s" + (f" and {cf2:.0f} GB are free again." if cf2 else "."))
+                    if note not in _MEM_NOTES:
+                        _MEM_NOTES.append(note)
+                    if cf2 is None or cf2 >= COMMIT_MIN_GB:
+                        return None
+                    cf = cf2
+        except Exception:  # noqa: BLE001     the restart is a help, never a reason to stop
+            pass
+    if not _once("commit_low"):
+        return None
+    if can:
+        return {"ok": False, "question": True, "commit_free_gb": round(cf, 1),
+                "ask_user": (f"Windows has only {cf:.0f} GB of memory left to hand out, so this job may fail with an out-of-memory "
+                             "error. Shall I try anyway, or restart ComfyUI first (about a minute; it gives back the memory it "
+                             "keeps from earlier jobs)?"),
+                "then": "try anyway: call the same tool again with the same arguments (it runs). Restart: call "
+                        "comfyui(action='restart'), then the same tool again."}
     return {"ok": False, "question": True, "commit_free_gb": round(cf, 1),
             "ask_user": (f"Windows has only {cf:.0f} GB of memory left to hand out. ComfyUI keeps memory from earlier jobs and does "
                          "not give it back until it is restarted, so this job may fail with an out-of-memory error. Shall I try anyway, "
                          "or do you want to restart ComfyUI first (close its window and start it again)?"),
-            "then": "try anyway: call the same tool again with the same arguments (it runs). Restart: wait until the user says it is "
-                    "running again, then call the same tool again. Never restart ComfyUI yourself."}
+            "then": "try anyway: call the same tool again with the same arguments (it runs). Restart: this ComfyUI is not one the "
+                    "setup recorded, so the user restarts it; wait until they say it is running again, then call the same tool again."}
+
+
+def _server_start_or_error():
+    """None when the render server runs (started here when it is the studio's own and was down), else the answer."""
+    if _server_up():
+        return None
+    ch = _comfy_choices()
+    if ch:
+        r = hc.control("start", ch, RENDER_PORT, log=_sysf("comfyui.log"))
+        if r.get("ok") and _server_up():
+            _comfy_reset(BASE)
+            note = f"ComfyUI was not running, so I started it (about {r.get('seconds')} s)."
+            if note not in _MEM_NOTES:
+                _MEM_NOTES.append(note)
+            return None
+        return {"ok": False, "error": f"the render server (:{RENDER_PORT}) is not running and did not start: {r.get('error')}",
+                "tell_user": r.get("tell_user") or "ComfyUI is not running and I could not start it."}
+    return {"ok": False, "error": f"the render server (:{RENDER_PORT}) is not running, and no ComfyUI is recorded for this studio, so "
+                                  "the user starts it.",
+            "tell_user": "Please start the H3R ComfyUI render server, then ask me again."}
 
 
 def _gpu_or_error():
@@ -3509,9 +3594,9 @@ def _gpu_or_error():
 
 
 def _gpu_or_error_inner():
-    if not _server_up():
-        return {"ok": False, "error": f"the render server (:{RENDER_PORT}) is not running. A person starts it; the agent never does.",
-                "tell_user": "Please start the H3R ComfyUI render server, then ask me again."}
+    down = _server_start_or_error()
+    if down:
+        return down
     why = _gpu_free()
     if why:
         return {"ok": False, "error": "GPU not free: " + "; ".join(why), "tell_user": "The GPU is busy right now. I can try again later."}
@@ -12573,9 +12658,9 @@ def _post_ready():
     """None when H3R-POST can run (dry runs: always), else the answer that says why not."""
     if not LIVE:
         return None
-    if not _server_up():
-        return {"ok": False, "error": f"the render server (:{RENDER_PORT}) is not running. A person starts it; the agent never does.",
-                "tell_user": "Please start the H3R ComfyUI render server, then ask me again."}
+    down = _server_start_or_error()
+    if down:
+        return down
     try:
         json.loads(_http(f"{BASE}/object_info/H3RLookGrain", timeout=30))["H3RLookGrain"]
     except Exception:
@@ -15235,6 +15320,13 @@ TOOLS = {
                          "it. Upscale first for detail (finish_shot / upscale_folder); never resize to 4K by hand.",
                 S(file=STR, fit=o({"type": "string", "enum": ["crop", "pad"]}))),
     "notify": (notify, "Send the user a short message, optionally with a file.", S(text=STR, file=o(STR))),
+    "comfyui": (comfyui, "Start, stop or restart the studio's own ComfyUI (the one the setup installed or checked, on the render "
+                         "port): action = status | start | stop | restart. You do this yourself, the user does not have to: when "
+                         "ComfyUI is not running, when memory is low after earlier jobs, when a render hangs, after node packs "
+                         "were installed, or when the user asks. Say one short line before a restart. It refuses another "
+                         "ComfyUI on that port and other people's jobs; with your own render running it asks first (force=true "
+                         "only after the user's yes). It never updates ComfyUI.",
+                S(action={"type": "string", "enum": ["status", "start", "stop", "restart"]}, force=o({"type": "boolean"}))),
     "test_shot": (test_shot, "The H3R test shot in one call, when the user asks for a test shot (or after setup): Lena, the pack's "
                            "example character, on stone temple steps, turbo, 3 s. Ask nothing first; nothing to plan. Show the clip "
                            "(show_user). Not for the user's own characters or stories.",

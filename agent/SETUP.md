@@ -21,8 +21,8 @@ address) puts the setup guide into Hermes without the pack. Then say *"set up th
 skills alone are only the instructions; the tools, workflows and example cast are in this repository.
 
 ## Safety: what the two agents do and never do
-- **Your ComfyUI stays yours.** The port is configurable (default **8188**). The agents never start, restart, update or kill ComfyUI or any
-  other program, and never cancel, clear or reorder other jobs in its queue: if the GPU is busy, they wait and tell you. The one exception
+- **Your ComfyUI stays yours.** The port is configurable (default **8188**). The agents start, stop and restart only the ComfyUI the setup installed or checked (the `comfyui` tool: when it is not running, when memory is low after earlier jobs, after node packs changed, or when you ask), with one line to you first; a different ComfyUI on that port is left alone, with your own render running they ask first, and they never update ComfyUI or touch any
+  other program. They never cancel, clear or reorder other jobs in its queue: if the GPU is busy, they wait and tell you. The one exception
   is your own render: when you say stop, `stop_render` stops (or removes from the queue) only the job this agent sent.
 - **Nothing is installed or downloaded without your yes.** The setup agent asks before every download (name, size, where it goes) and
   downloads only files listed in `setup/models_manifest.json`, only from their listed source, and only when it was started with

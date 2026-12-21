@@ -738,7 +738,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
                         fix = (f"An older version ({_have or 'unknown'}) of {_pin['pack']} is installed; these nodes came with "
                                f"{_pin['version']}. Ask the user: may I update it (the tested version from GitHub, plus its Python "
                                "packages; the old folder is moved to <ComfyUI>/h3r_node_backups first, nothing deleted)? After a yes: "
-                               "update_node_packs(confirm=true). Then the user restarts ComfyUI.")
+                               "update_node_packs(confirm=true). Then restart it: comfyui(action='restart').")
                     if miss:
                         pips = " ".join(PIP_NAMES.get(m, m) for m in miss)
                         req_txt = os.path.join(pdir, "requirements.txt")
@@ -748,7 +748,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
                         cmd = (f"\"{py}\" -s -m pip install -r \"{req_txt}\"" if os.path.isfile(req_txt)
                                else f"\"{py}\" -s -m pip install {pips}")
                         fix = (f"It is in the folder but ComfyUI's Python lacks {', '.join(miss)} (pip package: {pips}). Ask the user: "
-                               f"may I install it into ComfyUI's own Python? On yes run: {cmd}  Then the user restarts ComfyUI.")
+                               f"may I install it into ComfyUI's own Python? On yes run: {cmd}  Then restart it: comfyui(action='restart').")
                     else:
                         fix = ("It is in the folder but failed to load. Ask the user to look at the ComfyUI window right after start: "
                                f"the lines around '{os.path.basename(pdir)}' / 'IMPORT FAILED' say why. Paste them to troubleshoot.")
@@ -772,7 +772,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
                                           "what": f"node pack {pk} {_have} loads, but it is older than the tested {_pin['version']}",
                                           "fix": ("Ask the user: may I update it to the tested version (from GitHub, plus its Python "
                                                   "packages; the old folder is moved to <ComfyUI>/h3r_node_backups first, nothing "
-                                                  "deleted)? After a yes: update_node_packs(confirm=true). Then the user restarts ComfyUI.")}
+                                                  "deleted)? After a yes: update_node_packs(confirm=true). Then restart it: comfyui(action='restart').")}
                 if line not in good:
                     good.append(line)
         for cls in w.get("core_node_classes", []):
@@ -810,7 +810,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
                     problems.append({"severity": "optional", "optional_feature": wn, "workflow": wn,
                                      "what": f"node pack {pk} {have} is older than the {mv} that {what} needs (an optional feature)",
                                      "fix": (f"Nothing else needs it. Say it once; only when the user wants {what}: ask, then "
-                                             "update_node_packs(confirm=true), then the user restarts ComfyUI.")})
+                                             "update_node_packs(confirm=true), then restart it: comfyui(action='restart').")})
     if new_enough:
         good.insert(0, f"ComfyUI {version} is new enough for " + ("all checked workflows" if len(new_enough) == len(wanted) else ", ".join(new_enough)))
     files = []
@@ -869,7 +869,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
             x["pack"] + (" not installed" if not x["installed"] else " older") for x in _np["packs"] if x["new"] or x["changed"])
             + f"; {_np['to_copy']} file(s))",
                          "fix": ("Ask the user: may I update them (the old ones are backed up first, nothing deleted)? After a "
-                                 "yes: update_h3r_nodes(confirm=true). Then the user restarts ComfyUI.")})
+                                 "yes: update_h3r_nodes(confirm=true). Then restart it: comfyui(action='restart').")})
     for x in _changed_pack_skills():
         problems.append({"severity": "hint", "what": f"the skill {x['skill']} was changed on this computer (by the user or the agent)"
                          + ("; its description differs from the pack's, so it may be picked less often" if x["description_changed"] else ""),
@@ -1377,7 +1377,7 @@ def _pack_fix(pack, p):
     """The doctor's fix for a missing node pack: the setup can install the pinned version itself (install_node_packs), else the hint."""
     if _pinned(pack):
         return (f"Ask the user: may I install {pack} (the version the pack was tested with, from GitHub, plus its Python packages "
-                "into ComfyUI's own Python)? After a yes: install_node_packs(confirm=true). Then the user restarts ComfyUI.")
+                "into ComfyUI's own Python)? After a yes: install_node_packs(confirm=true). Then restart it: comfyui(action='restart').")
     return f"Install it: {p['get']}. Then restart ComfyUI."
 
 
@@ -1426,7 +1426,7 @@ def install_node_packs(confirm=False):
     res = ins.install_third_party(STATE["comfyui"], py, plan["missing"], done)
     bad = [r for r in res if not r.get("ok")]
     return {"ok": not bad, "installed": [r["pack"] for r in res if r.get("ok")], "results": res,
-            "tell_user": ("Installed: " + ", ".join(r["pack"] for r in res if r.get("ok")) + ". Please restart ComfyUI, then I check again."
+            "tell_user": ("Installed: " + ", ".join(r["pack"] for r in res if r.get("ok")) + ". I restart ComfyUI now and check again."
                           if not bad else f"{len(bad)} pack(s) failed; each result says what to do. Restart ComfyUI for the others."),
             "next": "after the restart: doctor(comfyui_url=..., wait_seconds=120)"}
 
@@ -1458,7 +1458,7 @@ def update_node_packs(confirm=False):
     bad = [r for r in res if not r.get("ok")]
     return {"ok": not bad, "results": res, "done": done,
             "tell_user": ("Updated: " + ", ".join(f"{r['pack']} (was {r.get('was')})" for r in res if r.get("ok"))
-                          + ". The old folders are in h3r_node_backups. Please restart ComfyUI, then I check again."
+                          + ". The old folders are in h3r_node_backups. I restart ComfyUI now and check again."
                           if not bad else f"{len(bad)} update(s) failed; each result says what to do (the old folder was put back)."),
             "next": "after the restart: doctor(comfyui_url=..., wait_seconds=120)"}
 
@@ -1640,7 +1640,7 @@ def update_h3r_nodes(confirm=False):
     good = after.get("ok") and all(v == "up to date" for v in st.values())
     return {"ok": bool(good), "copied": len(copied), "done": done, "state": st, "tell_agent": _DISK_ONLY,
             "tell_user": (f"Updated {len(copied)} node file(s); the old ones are backed up. On disk now: "
-                          + ", ".join(f"{k} {v}" for k, v in st.items()) + ". Please restart ComfyUI, then I check again."),
+                          + ", ".join(f"{k} {v}" for k, v in st.items()) + ". I restart ComfyUI now and check again."),
             "next": "after the restart: doctor(comfyui_url=..., wait_seconds=120)"}
 
 
@@ -1736,6 +1736,20 @@ def _other_h3r_skills():
 
 
 NOTES_MAX, NOTE_LEN = 30, 300
+
+
+def comfyui(action="status", force=False):
+    """Start, stop or restart the ComfyUI the setup installed or checked (h3r_setup_choices.json), on the studio's render port.
+    Another ComfyUI on that port is left alone; a ComfyUI with jobs in its queue is not stopped without force."""
+    import h3r_comfy as hc
+    url, _ = _configured_address()
+    try:
+        port = int(str(url or "").rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        port = 8188
+    run, wait = hc.queue(port)
+    return hc.control(action, hc.choices(_sysf("h3r_setup_choices.json")), port, force=bool(force),
+                      own_running=(run or 0) + (wait or 0), log=_sysf("comfyui.log"))
 
 
 def save_profile(changes=None, notes=None):
@@ -2057,6 +2071,12 @@ TOOLS = {
                           "with a local chat model it can load the model again during a render: recommend offers the choice "
                           "(background_review.ask_user). turn_off=true / turn_on=true only after the user said yes.",
                           S(turn_off=o(BOOL), turn_on=o(BOOL))),
+    "comfyui": (comfyui, "Start, stop or restart the ComfyUI the setup installed or checked: action = status | start | stop | "
+                         "restart. You do this yourself: after node packs or node files were installed or updated, when ComfyUI is "
+                         "not running, or when the user asks; say one short line first, then run doctor again. It refuses another "
+                         "ComfyUI on that port; with jobs in its queue it asks first (force=true only after the user's yes). It "
+                         "never updates ComfyUI.",
+                S(action={"type": "string", "enum": ["status", "start", "stop", "restart"]}, force=o(BOOL))),
     "save_profile": (save_profile, "Save the settings for the Mumpitz Studio agent. changes = user's adjustments, e.g. {\"quality\": \"final\"}. "
                                    "notes = short notes about this computer (paths, hardware quirks, what worked); they go here, never into a new skill.",
                      S(changes=o({"type": "object"}), notes=o({"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}))),
