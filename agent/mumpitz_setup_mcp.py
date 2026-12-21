@@ -1,4 +1,4 @@
-"""Mumpitz Setup: an MCP server that walks a user through installing the H3R pack's models (Hermes or any MCP client).
+"""Mumpitz Setup: an MCP server that walks a user through installing Mickmumpitz Studio's models (Hermes or any MCP client).
 
 What it does, in the order the skill uses it:
   detect_system      reads the GPU, memory, disk and OS (nvidia-smi, the OS); says what it could not read so the agent asks
@@ -85,7 +85,7 @@ def _alts(man=None):
     for a in man.get("smaller_alternatives", []):
         if a.get("same_workflow") and a.get("id") and a.get("replaces") in std:
             r = std[a["replaces"]]
-            out[a["id"]] = {**a, "group": r["group"], "role": f"smaller version of: {r['role']} (not tested in the H3R pack yet)",
+            out[a["id"]] = {**a, "group": r["group"], "role": f"smaller version of: {r['role']} (not tested in Mickmumpitz Studio yet)",
                             "replaces_file": r["file"]}
     return out
 
@@ -310,7 +310,7 @@ def recommend(vram_gb=None, ram_gb=None, unified_memory=False, blackwell=None, w
         return {"ok": False, "error": "GPU memory unknown. Ask the user for the graphics card and its memory (GB), then call recommend(vram_gb=...)."}
     warnings, blockers = [], []
     if not s["gpus"] and vram_gb is None:
-        blockers.append("No NVIDIA GPU detected. The H3R pack needs an NVIDIA card (AMD and Mac are not supported by this pack).")
+        blockers.append("No NVIDIA GPU detected. Mickmumpitz Studio needs an NVIDIA card (AMD and Mac are not supported by this pack).")
     # a card reports a little less than its size (the RTX 5090 32 GB reports 31.8 GB and fell into "medium, not tested"):
     # a discrete card within 1 GB of a row's size counts as that size
     row = next((t for t in TIERS if usable + (0 if unified else 1.0) >= t[0]), None)
@@ -387,7 +387,7 @@ def recommend(vram_gb=None, ram_gb=None, unified_memory=False, blackwell=None, w
                                            "note": a["note"]} for a in offer],
                               "ask_user": ("" if not offer or use_smaller_files else
                                            "Offer the smaller files in one message: which files, how many GB they save, that they use less "
-                                           "memory and are NOT tested in the H3R pack yet (the result may look a little different). "
+                                           "memory and are NOT tested in Mickmumpitz Studio yet (the result may look a little different). "
                                            "If the user says yes, call recommend again with use_smaller_files=true; the downloads then "
                                            "take the smaller files instead.")},
             "fast_models": {**({"not_offered": f"ComfyUI {cv} is too old for the faster model (needs "
@@ -655,7 +655,7 @@ def _blocks_sentence(pack, workflows):
 
 
 def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
-    """Check this ComfyUI for the H3R pack: version, node packs, model files (also in a wrong folder), the setup profile.
+    """Check this ComfyUI for Mickmumpitz Studio: version, node packs, model files (also in a wrong folder), the setup profile.
     comfyui_url (optional; leave it out normally): a RUNNING ComfyUI is asked read-only which nodes it has. Without it the
     studio's configured address is used (H3R_RENDER_PORT), named in comfyui_address. Pass one only when the user gave it.
     wait_seconds (0-180): after a restart, keep asking the address that long until ComfyUI answers."""
@@ -825,7 +825,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
                 continue
             alt_ok = next((a["file"] for a in _alts().values() if a["replaces"] == f["id"] and _find(a)[1] == a["bytes"]), None)
             if not p and alt_ok:
-                good.append(f"{f['file']}: the smaller version {alt_ok} is there (not tested in the H3R pack yet)")
+                good.append(f"{f['file']}: the smaller version {alt_ok} is there (not tested in Mickmumpitz Studio yet)")
                 continue
             item = {"file": f["file"], "folder": f["folder"], "gb": _gb(f["bytes"])}
             if p:
@@ -937,7 +937,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
             addr["recommended_answer"] = f"Yes, {u_}"
         if server == "reachable" and any("missing" in str(p.get("what", "")) or "did not load" in str(p.get("what", "")) for p in problems):
             addr["note"] = (f"the node packs above are checked on the ComfyUI at {u_} (folder {STATE['comfyui']}); if the user has "
-                            "another ComfyUI with the H3R pack, check that address instead")
+                            "another ComfyUI with the Mickmumpitz Studio workflows, check that address instead")
     return {"ok": True, "comfyui_version": version, "server": server or "not asked (no address given, none configured)",
             **({"comfyui_address": addr} if addr else {}), **({"h3r_nodes": h3r_nodes} if h3r_nodes else {}), "memory": _memory_line(), "workflows": wanted,
             "agent_llm": llm,
@@ -952,7 +952,7 @@ FAILURES = {
                                 "Run recommend again and save_profile with the next smaller canvas (1.0x -> 0.75x -> 0.5x) and draft quality.",
                                 "Shorter clips: 5 s instead of 8-10 s.",
                                 "Use the smaller files: the int8 video VAE (3.2 GB instead of 5.2 GB); on 16 GB cards also the w4a8 video "
-                                "model (11.8 GB instead of 21 GB). Ask the user first (not tested in the H3R pack yet); then recommend with "
+                                "model (11.8 GB instead of 21 GB). Ask the user first (not tested in Mickmumpitz Studio yet); then recommend with "
                                 "use_smaller_files=true and download_models. The studio uses them when the standard file is not there.",
                                 "On cards under 80 GB the agent's LLM must leave the GPU while ComfyUI renders (the profile does this)."]},
     "missing_nodes": {"signs": "red nodes in the browser, 'Cannot execute because node X does not exist', 'missing node types'",
@@ -1144,7 +1144,7 @@ def check_models(group=None):
                 copied.append(f"{f['file']} ({f['role']}) into {os.path.dirname(p)}")
         state = "missing" if not p else ("present" if size == f["bytes"] else f"present but {size} bytes instead of {f['bytes']} (an incomplete or different file; left alone)")
         if f.get("note_alt"):
-            state = f"present (the smaller version {f['note_alt']}, not tested in the H3R pack yet)"
+            state = f"present (the smaller version {f['note_alt']}, not tested in Mickmumpitz Studio yet)"
         out.append({"id": f["id"], "file": f["file"], "set": f["group"], "gb": _gb(f["bytes"]), "state": state, "path": p, **_login_facts(f, state),
                     "can_download": state == "missing" and bool(f.get("verified")) and _real_link(f.get("url")),
                     "manual": _manual(f) if state == "missing" else None, **({"pack_copy": why_not} if why_not else {})})

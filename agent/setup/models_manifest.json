@@ -1,13 +1,13 @@
 {
  "_about": [
-  "Every model file the H3R pack and the Mumpitz Studio agent use, with its exact size (bytes, measured on our files) and sha256 (measured on our files 2026-12-10).",
+  "Every model file Mickmumpitz Studio and its agent use, with its exact size (bytes, measured on our files) and sha256 (measured on our files 2026-12-10).",
   "url + verified: true = a direct Hugging Face link, checked 2026-12-10 by HTTP HEAD / the HF API without downloading: it resolves, the size equals bytes and the HF LFS sha256 equals sha256. Only these are downloaded by the setup agent (it checks size and sha256 again after the download).",
   "candidate_url + link_verified: true = the link was checked the same way (resolves, size matches) but the setup agent cannot fetch it (not huggingface.co, a login is needed, or a folder the setup tool does not write): show the link, the user downloads it by hand.",
   "page = the model page; licence = what the page says. status = an open point.",
   "groups: video = H3R-VIDEO and the agent, creator = H3R-CHARACTER-CREATOR, extra = one workflow or one switch (TURNAROUND, VIDEO REFERENCE?, H3R-360), optional = switches that are off by default.",
   "pending = files the workflows name that are not released (no link). studio_files = Python-side models of agent (not ComfyUI model folders; the setup tool does not download them). not_needed = files of bypassed nodes.",
   "2026-12-10: the spoken-word check's Whisper models are in files (group 'studio', folder <ComfyUI models>/h3r_asr/): faster-whisper-medium for every machine except Windows on Arm (not_on), openai/whisper-medium only there (only_on). They replace the former studio_files entry asr_whisper_medium. The setup agent offers only the one for this machine.",
-  "2026-12-10: smaller_alternatives have an id, same_workflow (true = the H3R workflows load it in place of 'replaces') and offer_on (the recommend tiers that get it offered). recommend(use_smaller_files=true) swaps them into the profile's file list; the studio loads one when the standard file is missing. Not tested in the H3R pack yet; GGUF needs another workflow (not offered).",
+  "2026-12-10: smaller_alternatives have an id, same_workflow (true = the H3R workflows load it in place of 'replaces') and offer_on (the recommend tiers that get it offered). recommend(use_smaller_files=true) swaps them into the profile's file list; the studio loads one when the standard file is missing. Not tested in Mickmumpitz Studio yet; GGUF needs another workflow (not offered).",
   "2026-12-11: the voice models (Qwen3-TTS 1.7B Base + VoiceDesign) are in files (group 'studio', folder <ComfyUI models>/h3r_tts/, one entry per file, URLs pinned to the tested commit). They replace the studio_files entries tts_voicedesign and tts_base, which the setup never downloaded.",
   "2026-12-12: fast_alternatives = faster low-precision DiTs for Blackwell GPUs (RTX 50 series and similar, compute capability 10.x/12.x). Offered once by the setup on Blackwell only (offered: true), downloaded only on the user's yes; the studio loads them when the switch (env) has the value and the file is on the ComfyUI, else the standard file. Sizes and sha256 from the Hugging Face API 2026-12-12 (no download).",
   "2026-12-13: group upscale_k6 = the Kandinsky 6 VSR bundle for H3R-UPSCALE-K6 (about 17.45 GB, MIT). Not in any default profile: offered with size and licence, downloaded only after the user's yes (download_models with these ids). The upscaler is tested on one computer (96 GB card, 64 GB RAM): a 5 s clip peaks at about 48 GB of system memory (about 43 GB with --highvram on big cards); machines with 64 GB of RAM in total are not yet confirmed."
@@ -156,7 +156,7 @@
     "url": "https://huggingface.co/ZhengmingYu/DMAD/resolve/main/minimax_h3/dmad_minimax_h3_4step_lora_critic_comfyui.safetensors",
     "bytes": 1956195960,
     "sha256": "a4f54d9eb4eed9102be1adea8376e8e933cc2805f4017b95c14586290395b3a7",
-    "note": "the original publisher's ComfyUI file: same name, DIFFERENT file (971,152 B smaller, other hash); not tested in the H3R pack"
+    "note": "the original publisher's ComfyUI file: same name, DIFFERENT file (971,152 B smaller, other hash); not tested in Mickmumpitz Studio"
    },
    "status": "OPEN: exact file only at a pinned (deleted-on-main) revision of silveroxides/MiniMax-H3_tests; if it disappears, test and switch to publisher_file"
   },
@@ -1021,7 +1021,7 @@
    "replaces": "video_vae",
    "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_video_vae_int8_convrot.safetensors",
    "verified": true,
-   "note": "Kijai's conversion (the 3,171,670,912 B file we have). Comfy-Org/MiniMax-H3 has a DIFFERENT file with the same name (2,811,065,184 B, sha256 52a2c8c7...c0e); the earlier link pointed there by mistake. 2 GB smaller than the fp16 VAE; not tested in the H3R pack",
+   "note": "Kijai's conversion (the 3,171,670,912 B file we have). Comfy-Org/MiniMax-H3 has a DIFFERENT file with the same name (2,811,065,184 B, sha256 52a2c8c7...c0e); the earlier link pointed there by mistake. 2 GB smaller than the fp16 VAE; not tested in Mickmumpitz Studio",
    "sha256": "9bb2d96f218c76babd85e0611b85ca8fb330a90546c01a0005e8a58a59593410",
    "checked": "2026-12-10",
    "id": "alt_video_vae_int8",
@@ -1039,7 +1039,7 @@
    "replaces": "video_model",
    "url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_ref2va_pruned_w4a8_mixed.safetensors",
    "verified": true,
-   "note": "Kijai, experimental; 9 GB smaller, slower than int8; not tested in the H3R pack",
+   "note": "Kijai, experimental; 9 GB smaller, slower than int8; not tested in Mickmumpitz Studio",
    "sha256": "de2c6c29c4ee702b45e48e40daae3834aeee58ab681c732d9152589a87c89910",
    "checked": "2026-12-10",
    "id": "alt_video_model_w4a8",

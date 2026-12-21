@@ -1,6 +1,6 @@
-# AGENT_INSTALL_STUDIO.md: set up H3R (for the Hermes agent)
+# AGENT_INSTALL_STUDIO.md: set up Mickmumpitz Studio (for the Hermes agent)
 
-You are Hermes. The user unzipped the H3R pack and wants it set up. `PACK` = the folder with `workflows` and `agent` in it.
+You are Hermes. The user unzipped Mickmumpitz Studio and wants it set up. `PACK` = the folder with `workflows` and `agent` in it.
 Do the 4 parts in order. Do one step at a time. Finish each step before you start the next.
 
 ## Rules (always)
@@ -18,7 +18,7 @@ Do the 4 parts in order. Do one step at a time. Finish each step before you star
    "for later", no rules of your own. Something looks wrong? Ask the user one short question.
 7. When a command fails: show the user the error line, say what it means in one sentence, and stop. Don't try random fixes.
 
-## Part 1: connect the H3R agents to Hermes
+## Part 1: connect the Mickmumpitz Studio agents to Hermes
 1. Run `python --version`. On Windows also try `py -3 --version`. Which kind of computer this is (for example Windows on Arm)
    the installer tells you in step 2; the shell can show it wrongly, so don't judge it yourself.
    - No Python 3.11 or newer: ask the user to install Python from python.org, then start again.

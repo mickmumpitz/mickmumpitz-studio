@@ -1,6 +1,6 @@
 # Models: what to download and where it goes
 
-The H3R pack uses **two MiniMax models**: **H3 Ref2VA** (video, voice, sheets, images, turnaround, upscale) and **H3-Image**
+Mickmumpitz Studio uses **two MiniMax models**: **H3 Ref2VA** (video, voice, sheets, images, turnaround, upscale) and **H3-Image**
 (CHARACTER-CREATOR and H3R-360). On top come three small LoRAs for the photoreal look and a few files
 that only one workflow or one switch needs. No model file ships with this pack: download each one from the link below.
 
@@ -73,7 +73,7 @@ Optional switch in H3R-VIDEO, **SILVER + DMAD?** (off by default, only with TURB
 
 > **DMAD, same name, two files:** the original publisher, https://huggingface.co/ZhengmingYu/DMAD, has
 > `minimax_h3/dmad_minimax_h3_4step_lora_critic_comfyui.safetensors` with **1,956,195,960 B** (SHA-256 `a4f54d9e…5b3a7`), a different
-> conversion from the 1,957,167,112 B file the SILVER switch was tested with. Not tested in the H3R pack (open point). If the pinned
+> conversion from the 1,957,167,112 B file the SILVER switch was tested with. Not tested in Mickmumpitz Studio (open point). If the pinned
 > link above stops working, this is the fallback; compare before you rely on it.
 
 If you put these two files straight into `models/loras/`, pick them again in the two SILVER loaders of group 1b.
@@ -94,8 +94,8 @@ runs without them. (The Mumpitz Studio agent's job templates contain the same tw
 
 | File | Instead of | Why | Put it in | Size | Direct download | Checked |
 |---|---|---|---|---|---|---|
-| `minimax_h3_video_vae_int8_convrot.safetensors` (**Kijai's**) | #3 | smaller video VAE (3.2 GB, 2 GB less); not tested in the H3R pack | `models/vae/` | 3,171,670,912 B | https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_video_vae_int8_convrot.safetensors | ✔ |
-| `minimax_h3_ref2va_pruned_w4a8_mixed.safetensors` (Kijai, experimental) | #1 | 9 GB smaller file for less disk and system RAM; slower than int8 and not tested in the H3R pack | `models/diffusion_models/` | 11,770,657,048 B | https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_ref2va_pruned_w4a8_mixed.safetensors | ✔ |
+| `minimax_h3_video_vae_int8_convrot.safetensors` (**Kijai's**) | #3 | smaller video VAE (3.2 GB, 2 GB less); not tested in Mickmumpitz Studio | `models/vae/` | 3,171,670,912 B | https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_video_vae_int8_convrot.safetensors | ✔ |
+| `minimax_h3_ref2va_pruned_w4a8_mixed.safetensors` (Kijai, experimental) | #1 | 9 GB smaller file for less disk and system RAM; slower than int8 and not tested in Mickmumpitz Studio | `models/diffusion_models/` | 11,770,657,048 B | https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/main/minimax_h3_ref2va_pruned_w4a8_mixed.safetensors | ✔ |
 | `minimax_h3_ref2va_pruned-Q4_K.gguf` / `-Q3_K.gguf` (unsloth) | #1 | GGUF, 11.4 / 8.7 GB; needs the ComfyUI-GGUF node pack and a GGUF version of the workflow (not built) | `models/diffusion_models/` | 11,381,096,544 B / 8,716,105,824 B | https://huggingface.co/unsloth/MiniMax-H3-GGUF/resolve/main/minimax_h3_ref2va_pruned-Q4_K.gguf · https://huggingface.co/unsloth/MiniMax-H3-GGUF/resolve/main/minimax_h3_ref2va_pruned-Q3_K.gguf | ✔ |
 
 > **Same name, two files:** Comfy-Org's and Kijai's `minimax_h3_video_vae_int8_convrot.safetensors` are different conversions
@@ -106,7 +106,7 @@ If you pick an alternative, select it in the loader node of each workflow (group
 
 **Smaller cards and the Mumpitz Studio agent:** the setup agent offers the two smaller safetensors files above automatically, by VRAM: the int8
 video VAE on cards with 24 GB or less, the w4a8 video model on cards with 16 GB or less (GGUF is not offered). Both are labelled *not tested
-in the H3R pack yet* and are downloaded only after your yes. When the standard file is missing, the studio uses the smaller one instead and
+in Mickmumpitz Studio yet* and are downloaded only after your yes. When the standard file is missing, the studio uses the smaller one instead and
 tells you.
 
 ## 6. Custom node packs (no model files)

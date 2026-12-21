@@ -9,7 +9,7 @@ Three short conversations, one for each new part. They show how the agent is mea
 
 ## 1. Install (Mumpitz Setup)
 
-**User:** I want to try the H3R pack. Will it run on my PC?
+**User:** I want to try Mickmumpitz Studio. Will it run on my PC?
 
 **Agent:** Let me look at your computer first. [`detect_system`] You have an RTX 4080 with 16 GB of graphics memory (VRAM, the memory on your graphics card) and 64 GB of RAM, on Windows. Where is your ComfyUI? It's the folder you start ComfyUI from; inside it is a folder called `models`.
 

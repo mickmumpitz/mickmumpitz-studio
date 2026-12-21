@@ -1,4 +1,4 @@
-"""Mumpitz Studio: the tools a local AI agent (Hermes + a local LLM) uses to make a short film with the H3R pack.
+"""Mumpitz Studio: the tools a local AI agent (Hermes + a local LLM) uses to make a short film with the Mickmumpitz Studio workflows.
 
 Design rule: the model talks, the tools do the mechanics. Everything a small local model tends to get wrong is done here in code:
 picture numbering, the THIS SHOT format, reference upload, positive-prompt rules, seeds, re-rolls, GPU booking, file names.
@@ -4986,7 +4986,7 @@ def _manifest_hint(fname):
 
 def _smaller_versions():
     """{normalised standard file name: [smaller file names the same workflow can load]} from the setup manifest (smaller
-    files for small cards; not tested in the H3R pack yet)."""
+    files for small cards; not tested in Mickmumpitz Studio yet)."""
     try:
         man = json.load(open(os.path.join(HERE, "setup", "models_manifest.json"), encoding="utf-8"))
     except Exception:
@@ -5029,7 +5029,7 @@ def _fit_graph(api, m, quality, available):
         alt = next((a for a in _smaller_versions().get(_mnorm(fname), []) if _mnorm(a) in available.get(cls, set())), None)
         if alt:
             api[nid]["inputs"][key] = alt                  # manifest names are flat file names, as ComfyUI lists them
-            notes.append(f"{fname} is not on this ComfyUI, so the smaller {alt} is used (less memory; not tested in the H3R pack yet, "
+            notes.append(f"{fname} is not on this ComfyUI, so the smaller {alt} is used (less memory; not tested in Mickmumpitz Studio yet, "
                          "the clip may look a little different).")
             continue
         if cls in REQUIRED_LOADERS:

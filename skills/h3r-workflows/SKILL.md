@@ -1,6 +1,6 @@
 ---
 name: h3r-workflows
-description: What each workflow of the H3R pack (MiniMax H3 in ComfyUI) does, its inputs, outputs and important switches, and when to use which, in plain words for ComfyUI beginners. Use when the user asks how the pipeline works, what a workflow or switch does, which workflow to open for a task, or wants to do a step by hand instead of through the agent.
+description: What each workflow of Mickmumpitz Studio (MiniMax H3 in ComfyUI) does, its inputs, outputs and important switches, and when to use which, in plain words for ComfyUI beginners. Use when the user asks how the pipeline works, what a workflow or switch does, which workflow to open for a task, or wants to do a step by hand instead of through the agent.
 ---
 
 # The H3R workflows, explained

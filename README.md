@@ -1,4 +1,4 @@
-# H3R REALISM PACK: photoreal people and live-action shots with MiniMax H3 (by Mickmumpitz)
+# MICKMUMPITZ STUDIO: photoreal people and live-action shots with MiniMax H3 (by Mickmumpitz)
 
 **Version 1** (2026-12-18)
 
@@ -9,6 +9,19 @@ LoRA; Amateur Hour and SILVER / DMAD are optional extras, and for a stylized fil
 
 **Who it's for:** creators who already run ComfyUI (or want to start) and want people who look filmed instead of rendered: short films,
 music videos, ads, previs. You need an NVIDIA GPU with 24 GB+ (see Hardware). No coding needed; the agent part is for the curious.
+
+## Before you start: this runs on a local AI
+The studio agent runs in Hermes with a chat model on your own computer. That keeps everything private and free to use, but a local model
+is not as steady as a cloud agent like Claude Code or Codex. Expect small hiccups:
+
+- **It sometimes takes a wrong turn.** It may skip a step, ask something twice, or call a tool the wrong way. Tell it in plain words what you wanted; it usually recovers.
+- **It is slower.** The chat model shares your graphics card with the renders, so answers and renders wait for each other.
+- **A bigger chat model works better.** Small models lose track in long chats. When that happens, start a new chat; your films, characters and shots are saved on disk, not in the chat.
+
+That is what this pack is for: the skills, the tools and their checks give a local agent enough guidance to do the kind of work a cloud agent
+does, as far as it can. It is a beta, not a finished product. If something goes wrong, the agent writes it to `errors.log` in your films folder.
+
+The workflows themselves do not depend on the agent: all 11 run by hand in ComfyUI.
 
 ## Pipeline order
 | Step | Workflow | What you get |
@@ -65,7 +78,7 @@ first: https://platform.minimax.io/h3-license
 
 1. **Download** this repository as a zip (Releases, or Code → Download ZIP) and unzip it anywhere.
 2. **Make two empty folders:** one for ComfyUI, one for your films. Already have ComfyUI? Then only the one for your films.
-3. **Tell Hermes:** *"Set up the H3R pack in `<folder>`: follow `<folder>\agent\AGENT_INSTALL_STUDIO.md`"* (`<folder>` = where you
+3. **Tell Hermes:** *"Set up Mickmumpitz Studio in `<folder>`: follow `<folder>\agent\AGENT_INSTALL_STUDIO.md`"* (`<folder>` = where you
    unzipped it).
 4. **Answer its questions:** which ComfyUI, where your films go, which models to download. It shows you a plan first; nothing is
    created or installed without your yes.

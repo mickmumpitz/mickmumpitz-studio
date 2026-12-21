@@ -1,13 +1,13 @@
 # SETUP: run the Mumpitz Studio agent on your computer (beta)
 
-The studio is three pieces: **ComfyUI** with the H3R pack (renders), **Ollama** with a local LLM (thinks), and **Hermes** (the chat app that
+The studio is three pieces: **ComfyUI** with the Mickmumpitz Studio workflows (renders), **Ollama** with a local LLM (thinks), and **Hermes** (the chat app that
 connects the LLM to the tools in this folder over MCP). Plan an afternoon. Windows, or Linux with a ComfyUI you already have (section 1).
 
 > Do this **after** the pack works by hand: `../workflows/README.md` (or let an AI agent follow `../workflows/AGENT_INSTALL.md`),
 > and render one H3R-VIDEO clip yourself. The studio uses exactly those workflows and models.
 > Disk space for the whole agentic pipeline: `DISK_SPACE.md` (≈ 122 GB minimum, ≈ 180 GB for the full studio).
 
-**The easy way:** let Hermes do it. Tell it: *"Set up the H3R pack in `<folder>`: follow
+**The easy way:** let Hermes do it. Tell it: *"Set up Mickmumpitz Studio in `<folder>`: follow
 `<folder>\agent\AGENT_INSTALL_STUDIO.md`"*. It runs `install_studio.py`, which only shows a plan until you agree (`--yes`),
 and it asks before every install and download. **You decide, the agent guides:** it asks you where the films go (a folder you create
 yourself and give it the path of), which ComfyUI to use (your existing one, which it checks, or a clean ComfyUI: after your yes it downloads the official ComfyUI Windows portable for your machine (NVIDIA, x64 or ARM64; about 2 GB, from the ComfyUI GitHub releases, checked by size and SHA-256) and unpacks it into an empty folder you created), where its Python environment goes, which models may be
@@ -16,7 +16,7 @@ torch (cu130) when it finds an NVIDIA GPU. The sections below are the same steps
 With an existing ComfyUI, the installer also looks through its models folders (including `extra_model_paths.yaml`; read only, nothing is moved) and tells you which models are already there, which sit in a wrong folder and which are still needed.
 
 **Skills first (optional):** `hermes skills install <owner>/<repo>/skills/mumpitz-setup` (owner and repo as in this repository's
-address) puts the setup guide into Hermes without the pack. Then say *"set up the H3R pack"*: the skill asks where the pack folder is
+address) puts the setup guide into Hermes without the pack. Then say *"set up Mickmumpitz Studio"*: the skill asks where the pack folder is
 (download or clone this repository first), shows you the plan and installs the tools and the other two skills after your yes. The
 skills alone are only the instructions; the tools, workflows and example cast are in this repository.
 
@@ -154,11 +154,11 @@ model:
 mcp_servers:
   mumpitz-setup:
     command: '<LOCALAPPDATA>/H3R/h3r_env/Scripts/python.exe'   # <LOCALAPPDATA> = your %LOCALAPPDATA% folder (the installer's default; it writes these entries for you)
-    args: ['-X', 'utf8', '-I', 'C:/path/to/H3R_PACK/agent/mumpitz_setup_mcp.py']
+    args: ['-X', 'utf8', '-I', 'C:/path/to/MickmumpitzStudio/agent/mumpitz_setup_mcp.py']
     timeout: 900
   mumpitz-studio:
     command: '<LOCALAPPDATA>/H3R/h3r_env/Scripts/python.exe'
-    args: ['-X', 'utf8', '-I', 'C:/path/to/H3R_PACK/agent/mumpitz_studio_mcp.py', '--live']
+    args: ['-X', 'utf8', '-I', 'C:/path/to/MickmumpitzStudio/agent/mumpitz_studio_mcp.py', '--live']
     env:
       PYTHONIOENCODING: 'utf-8'
       H3R_RENDER_PORT: '8188'                          # the port of your ComfyUI
@@ -212,9 +212,9 @@ part of the pack.
 
 ## 8. First run
 1. Start ComfyUI (port 8188, or the port you set), `ollama serve` (standard port 11434), then Hermes.
-2. First message, for the setup check: *"Check my computer for the H3R pack. ComfyUI is in C:\…\ComfyUI and runs on port 8188."*
+2. First message, for the setup check: *"Check my computer for Mickmumpitz Studio. ComfyUI is in C:\…\ComfyUI and runs on port 8188."*
    The setup agent reads the hardware, checks ComfyUI, node packs and models, and saves a profile for the studio. On smaller cards it
-   also offers smaller model files (int8 video VAE at 24 GB VRAM or less, w4a8 video model at 16 GB or less; not tested in the H3R pack yet,
+   also offers smaller model files (int8 video VAE at 24 GB VRAM or less, w4a8 video model at 16 GB or less; not tested in Mickmumpitz Studio yet,
    downloaded only after your yes); the studio then uses them by itself when the standard file is missing and tells you.
 3. Then: *"Let's make a 30-second film: Lena (the example character) meets her grandmother at the harbour at dawn. Two shots with dialogue."*
    The agent asks at most three questions, plans the shots, shows you the plan and renders only after your OK.

@@ -1,4 +1,4 @@
-# AGENT_INSTALL.md: install the MICKMUMPITZ H3R realism pack (for AI agents)
+# AGENT_INSTALL.md: install Mickmumpitz Studio (for AI agents)
 
 > You are an AI agent (Claude, ChatGPT, …) setting up this workflow pack on the user's computer.
 > Follow the steps **in order**, run every **CHECK**, and stop to ask the user when a CHECK fails or a step needs a decision

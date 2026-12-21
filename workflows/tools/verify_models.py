@@ -1,4 +1,4 @@
-"""Check that the model files of the MICKMUMPITZ H3R realism pack are in the right ComfyUI folders with the right size.
+"""Check that the model files of Mickmumpitz Studio are in the right ComfyUI folders with the right size.
 
     python verify_models.py <path to ComfyUI>                  # sizes only (seconds)
     python verify_models.py <path to ComfyUI> --sha256         # also SHA-256 where a published hash is known (minutes)

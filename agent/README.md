@@ -1,4 +1,4 @@
-# Mumpitz Studio: an AI agent that makes short films with the H3R pack
+# Mumpitz Studio: the AI agent that makes short films with the Mickmumpitz Studio workflows
 
 A local agent that makes a short film with you, from an idea to a cut. **Hermes** (an open-source agent app) and a **local LLM**
 (tested: Qwen4 35B-A3B in Ollama) do the talking; the tools in this folder do the technical work in ComfyUI with the H3R workflows.

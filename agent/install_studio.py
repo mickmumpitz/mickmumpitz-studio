@@ -1604,7 +1604,7 @@ def scan_models(root, m):
                     break
         if small:
             out["present"].append({**item, "file": small["file"], "gb": round(small["bytes"] / 1e9, 1),
-                                   "note": f"the smaller version of {f['file']}, not tested in the H3R pack yet"})
+                                   "note": f"the smaller version of {f['file']}, not tested in Mickmumpitz Studio yet"})
         elif here and os.path.getsize(here) == f["bytes"]:
             out["present"].append(item)
         elif here:
@@ -1631,7 +1631,7 @@ def scan_models(root, m):
            f"({round(sum(x['gb'] for x in out['present']), 1)} GB), so they won't be downloaded again."]
     smalls = [x for x in out["present"] if x.get("note")]
     if smalls:
-        say.append("Smaller versions already there (used instead of the standard files; not tested in the H3R pack yet): "
+        say.append("Smaller versions already there (used instead of the standard files; not tested in Mickmumpitz Studio yet): "
                    + ", ".join(x["file"] for x in smalls) + ".")
     if out["wrong_folder"]:
         say.append(f"{len(out['wrong_folder'])} file(s) are there but in another folder (ComfyUI won't find them there): "
