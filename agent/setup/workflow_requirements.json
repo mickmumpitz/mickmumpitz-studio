@@ -1,0 +1,292 @@
+{
+ "_about": [
+  "What each H3R workflow needs from ComfyUI, for the setup agent's doctor check (12-08).",
+  "node_classes = server-side node types (checked against the running ComfyUI's /object_info). ui_only = front-end helper nodes that never reach the server (Set/Get, group bypassers, labels): they only matter when the user opens the workflow in the browser.",
+  "Node classes were read from the pack JSONs and matched to their packs via the python_module of a working install.",
+  "min_comfyui: the lowest version this pack has run on. 'tested' = rendered in our tests at that version.",
+  "model_groups = manifest groups whose files the workflow needs. extra_models = the ids of 'extra' group files this workflow loads (the 'extra' group is shared by unrelated workflows, so the doctor checks only the listed ones).",
+  "UPSCALE-K6 added (replaces the 'Kandinsky 6 VSR upscale (not in this pack)' placeholder); offered_not_forced = the doctor lists it as optional and never asks for its files on its own."
+ ],
+ "packs": {
+  "ComfyUI-KJNodes": {
+   "folder_hint": "kjnodes",
+   "get": "the setup installs the tested version itself (install_node_packs, or install_studio.py --install-node-packs). By hand: download https://github.com/kijai/ComfyUI-KJNodes into ComfyUI/custom_nodes and install its requirements.txt into ComfyUI's own Python, then restart. With the ComfyUI Manager switched on, 'Install Missing Custom Nodes' works too (a new portable has it off).",
+   "node_classes": [
+    "FloatConstant",
+    "GetImagesFromBatchIndexed"
+   ],
+   "ui_only": [
+    "SetNode",
+    "GetNode"
+   ]
+  },
+  "rgthree-comfy": {
+   "folder_hint": "rgthree",
+   "get": "the setup installs the tested version itself (install_node_packs, or install_studio.py --install-node-packs). By hand: download https://github.com/rgthree/rgthree-comfy into ComfyUI/custom_nodes and install its requirements.txt into ComfyUI's own Python, then restart. With the ComfyUI Manager switched on, 'Install Missing Custom Nodes' works too (a new portable has it off).",
+   "node_classes": [
+    "Image Comparer (rgthree)"
+   ],
+   "ui_only": [
+    "Fast Groups Bypasser (rgthree)"
+   ]
+  },
+  "ComfyUI-Mickmumpitz-Nodes": {
+   "folder_hint": "mickmumpitz-nodes",
+   "get": "the setup installs the tested version itself (install_node_packs, or install_studio.py --install-node-packs). By hand: download https://github.com/mickmumpitz/ComfyUI-Mickmumpitz-Nodes into ComfyUI/custom_nodes and install its requirements.txt into ComfyUI's own Python, then restart. With the ComfyUI Manager switched on, 'Install Missing Custom Nodes' works too (a new portable has it off).",
+   "node_classes": [
+    "ImageExists",
+    "MinimaxH3Resolution"
+   ],
+   "ui_only": [
+    "MickmumpitzLabel"
+   ]
+  },
+  "Comfyui-MMH3-UltimateUpscale": {
+   "folder_hint": "mmh3-ultimateupscale",
+   "get": "the setup installs the tested version itself (install_node_packs, or install_studio.py --install-node-packs). By hand: download https://github.com/bbaudio-2025/Comfyui-MMH3-UltimateUpscale into ComfyUI/custom_nodes and install its requirements.txt into ComfyUI's own Python, then restart. With the ComfyUI Manager switched on, 'Install Missing Custom Nodes' works too (a new portable has it off).",
+   "node_classes": [
+    "MMH3SpatialSplitParams",
+    "MMH3TemporalSplitParams",
+    "MMH3UltimateUpscale"
+   ],
+   "ui_only": []
+  },
+  "ComfyUI-Mickmumpitz-Nodes (looks)": {
+   "folder_hint": "mickmumpitz-nodes",
+   "get": "ComfyUI-Mickmumpitz-Nodes 1.7.3 or newer (MIT): its H3R Color, Glow and Look nodes. The setup installs or updates the tested version itself after the user's yes (install_node_packs / update_node_packs; an older folder is moved to <ComfyUI>/h3r_node_backups first). An old ComfyUI-H3R-Looks or ComfyUI-H3R-Location360 folder in custom_nodes must be moved out: it holds the same nodes",
+   "license": "MIT",
+   "node_classes": [
+    "H3RColor",
+    "H3RGlowDiffusion",
+    "H3RGlowHalation",
+    "H3RLookGrain",
+    "H3RLookPhoneISP"
+   ],
+   "ui_only": [],
+   "min_version": "1.7.3"
+  },
+  "ComfyUI-Mickmumpitz-Nodes (360)": {
+   "folder_hint": "mickmumpitz-nodes",
+   "get": "ComfyUI-Mickmumpitz-Nodes 1.7.3 or newer (MIT): its H3R 360 nodes. The setup installs or updates the tested version itself after the user's yes (install_node_packs / update_node_packs; an older folder is moved to <ComfyUI>/h3r_node_backups first). An old ComfyUI-H3R-Looks or ComfyUI-H3R-Location360 folder in custom_nodes must be moved out: it holds the same nodes",
+   "license": "MIT",
+   "min_version": "1.7.3",
+   "node_classes": [
+    "H3R360CanvasFromPhoto",
+    "H3R360GreenCheck",
+    "H3R360View",
+    "H3R360Harmonize"
+   ],
+   "ui_only": []
+  },
+  "RTX Video Super Resolution": {
+   "folder_hint": [
+    "rtx",
+    "nvidia_vfx"
+   ],
+   "get": "Registry id comfyui_nvidia_rtx_nodes, source https://github.com/Comfy-Org/ComfyUI_Nvidia_VFX_Nodes, plus pip install nvidia-vfx --extra-index-url https://pypi.nvidia.com (only H3R-UPSCALE-RTX4K needs it; NVIDIA RTX card, driver >= 570.65)",
+   "node_classes": [
+    "RTXVideoSuperResolution"
+   ],
+   "ui_only": []
+  },
+  "kandinsky6-vsr": {
+   "folder_hint": [
+    "kandinsky6",
+    "kandinsky-6"
+   ],
+   "get": "ComfyUI registry id kandinsky6-sr (publisher kandinskylab, Apache 2.0): ComfyUI Manager -> Custom Nodes -> search 'kandinsky6-sr' -> Install, or 'comfy node install kandinsky6-sr', then restart. Tested with the source at commit b15e2aa (2026-11-10); the registry's current version is 0.1.4 (2026-12-03, not tested here yet). Its own model-download buttons are not used: the setup agent offers the files with size and licence instead.",
+   "license": "Apache-2.0",
+   "node_classes": [
+    "Kandinsky6SRVAELoader",
+    "Kandinsky6LatentUpscalerLoader",
+    "Kandinsky6VSRUpscale"
+   ],
+   "ui_only": [],
+   "registry_id": "kandinsky6-sr",
+   "caveat": "12-13: tested on one computer (96 GB card, 64 GB RAM): a 5 s clip peaks at about 48 GB of system memory (about 43 GB with --highvram on big cards); machines with 64 GB of RAM in total are not yet confirmed. ComfyUI-H3R-Looks gives the registry node pack (0.1.2) its low-memory decode and keeps the decoded tiles 8-bit; the ComfyUI log says so, or warns when it cannot.",
+   "note_3842": "38.42: no longer needed by UPSCALE-K6 (it uses ComfyUI-Mickmumpitz-Nodes 1.7.2); H3R Kandinsky 6 (any length) still runs it for older saved workflows that load its nodes"
+  },
+  "ComfyUI-Mickmumpitz-Nodes (upscale)": {
+   "folder_hint": "mickmumpitz-nodes",
+   "get": "ComfyUI-Mickmumpitz-Nodes 1.7.3 or newer (MIT): its Kandinsky 6 VSR, H3R Kandinsky 6 (any length) and Detail Split nodes. The setup installs or updates the tested version itself after the user's yes (install_node_packs / update_node_packs; an older folder is moved to <ComfyUI>/h3r_node_backups first). An old ComfyUI-H3R-Looks or ComfyUI-H3R-Location360 folder in custom_nodes must be moved out: it holds the same nodes",
+   "license": "MIT",
+   "node_classes": [
+    "MickmumpitzKandinsky6SRVAELoader",
+    "MickmumpitzKandinsky6LatentUpscalerLoader",
+    "MickmumpitzKandinsky6VSR10Upscale",
+    "MickmumpitzDetailSplit",
+    "H3RKandinsky6AnyLength",
+    "H3RDetailSplit"
+   ],
+   "ui_only": [],
+   "min_version": "1.7.3"
+  }
+ },
+ "workflows": {
+  "VIDEO": {
+   "file": "261029_MICKMUMPITZ_H3R-VIDEO_1-0.json",
+   "min_comfyui": "0.37.0",
+   "tested": "0.37.0",
+   "used_by_agent": true,
+   "packs": [
+    "ComfyUI-KJNodes",
+    "rgthree-comfy",
+    "ComfyUI-Mickmumpitz-Nodes",
+    "Comfyui-MMH3-UltimateUpscale"
+   ],
+   "model_groups": [
+    "video",
+    "extra"
+   ],
+   "extra_models": [
+    "controlnet_union"
+   ],
+   "note_extra": "ControlNet union is loaded only by the CONTROLNET switch (off by default)"
+  },
+  "CHARACTER-CREATOR": {
+   "file": "261029_MICKMUMPITZ_H3R-CHARACTER-CREATOR_1-0.json",
+   "min_comfyui": "0.45.0",
+   "tested": "0.45.2",
+   "used_by_agent": true,
+   "packs": [],
+   "core_node_classes": [
+    "MiniMaxH3ImageConditioning"
+   ],
+   "model_groups": [
+    "creator"
+   ]
+  },
+  "IMAGE": {
+   "file": "261029_MICKMUMPITZ_H3R-IMAGE_1-0.json",
+   "min_comfyui": "0.37.0",
+   "tested": "0.36-0.37",
+   "used_by_agent": false,
+   "packs": [
+    "rgthree-comfy",
+    "ComfyUI-Mickmumpitz-Nodes",
+    "Comfyui-MMH3-UltimateUpscale"
+   ],
+   "model_groups": [
+    "video",
+    "stills"
+   ]
+  },
+  "CHARACTER-SHEET": {
+   "file": "261029_MICKMUMPITZ_H3R-CHARACTER-SHEET_1-0.json",
+   "min_comfyui": "0.37.0",
+   "tested": "0.37.0",
+   "used_by_agent": false,
+   "packs": [
+    "ComfyUI-KJNodes",
+    "rgthree-comfy",
+    "ComfyUI-Mickmumpitz-Nodes",
+    "Comfyui-MMH3-UltimateUpscale"
+   ],
+   "model_groups": [
+    "video",
+    "stills"
+   ]
+  },
+  "TURNAROUND": {
+   "file": "261029_MICKMUMPITZ_H3R-TURNAROUND_1-0.json",
+   "min_comfyui": "0.37.0",
+   "tested": "0.37.0",
+   "used_by_agent": true,
+   "packs": [
+    "ComfyUI-KJNodes",
+    "rgthree-comfy",
+    "ComfyUI-Mickmumpitz-Nodes",
+    "Comfyui-MMH3-UltimateUpscale"
+   ],
+   "model_groups": [
+    "video",
+    "extra"
+   ],
+   "extra_models": [
+    "lora_orbit"
+   ],
+   "note": "the studio's make_turnaround tool runs it"
+  },
+  "360": {
+   "file": "261029_MICKMUMPITZ_H3R-360_1-0.json",
+   "min_comfyui": "0.45.2",
+   "tested": "0.45.2",
+   "used_by_agent": false,
+   "packs": [
+    "ComfyUI-Mickmumpitz-Nodes (360)"
+   ],
+   "model_groups": [
+    "creator"
+   ],
+   "note": "beta; also needs the ERP LoRA (from Hugging Face, not inside the pack; the setup downloads it into models/loras after the user's yes). No upscale group: the agent's 360 tool can 4x upscale with H3R_LOC360_UPSCALE (off by default)"
+  },
+  "UPSCALE": {
+   "file": "261029_MICKMUMPITZ_H3R-UPSCALE_1-0.json",
+   "min_comfyui": "0.37.0",
+   "tested": "0.36-0.37",
+   "used_by_agent": false,
+   "packs": [
+    "Comfyui-MMH3-UltimateUpscale"
+   ],
+   "model_groups": [
+    "video"
+   ]
+  },
+  "UPSCALE-RTX4K": {
+   "file": "261029_MICKMUMPITZ_H3R-UPSCALE-RTX4K_1-0.json",
+   "min_comfyui": "0.37.0",
+   "used_by_agent": false,
+   "packs": [
+    "Comfyui-MMH3-UltimateUpscale",
+    "rgthree-comfy",
+    "RTX Video Super Resolution"
+   ],
+   "model_groups": [
+    "video"
+   ]
+  },
+  "POST": {
+   "file": "261029_MICKMUMPITZ_H3R-POST_1-0.json",
+   "min_comfyui": "0.37.0",
+   "used_by_agent": true,
+   "packs": [
+    "ComfyUI-Mickmumpitz-Nodes (looks)"
+   ],
+   "model_groups": []
+  },
+  "VOICE": {
+   "file": "261029_MICKMUMPITZ_H3R-VOICE_1-0.json",
+   "min_comfyui": "0.37.0",
+   "used_by_agent": false,
+   "packs": [
+    "ComfyUI-KJNodes",
+    "rgthree-comfy"
+   ],
+   "model_groups": [
+    "video"
+   ]
+  },
+  "OpenH3-IC upscale (not in this pack)": {
+   "file": null,
+   "min_comfyui": "0.44.0",
+   "used_by_agent": false,
+   "packs": [],
+   "model_groups": [],
+   "note": "our best video upscaler in tests; not part of the pack yet"
+  },
+  "UPSCALE-K6": {
+   "file": "261029_MICKMUMPITZ_H3R-UPSCALE-K6_1-0.json",
+   "min_comfyui": "0.45.0",
+   "tested": "0.45.2 (2026-12-13: a 5 s 1344x768 clip -> 2688x1536 in about 11 min; tested on one computer (96 GB card, 64 GB RAM): a 5 s clip peaks at about 48 GB of system memory (about 43 GB with --highvram on big cards); machines with 64 GB of RAM in total are not yet confirmed)",
+   "used_by_agent": false,
+   "offered_not_forced": true,
+   "packs": [
+    "ComfyUI-Mickmumpitz-Nodes (upscale)"
+   ],
+   "model_groups": [
+    "upscale_k6"
+   ],
+   "note": "2x video upscale: Kandinsky 6 VSR (ComfyUI-Mickmumpitz-Nodes 1.7.3) in 57-frame windows (H3R Kandinsky 6 any length, same pack) + Mickmumpitz Detail Split (+ the Mickmumpitz Detail Stabilizer, bypassed). Optional: about 17.5 GB of Kandinsky files, offered with their size and licence, downloaded only after the user's yes. Speed and memory: about 11 min per 5-second shot on a 96 GB workstation card; not yet tested on cards with 32 GB or less, it may run out of memory there. Used by finish_shot, finish_scene and upscale_folder."
+  }
+ }
+}

@@ -1,0 +1,3360 @@
+{
+  "id": "5d0b8e7c-3a41-4f6e-9c52-8a1d2b7f4e60",
+  "revision": 0,
+  "last_node_id": 58,
+  "last_link_id": 82,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MarkdownNote",
+      "pos": [
+        -1700,
+        -100
+      ],
+      "size": [
+        640,
+        1500
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote"
+      },
+      "widgets_values": [
+        "# H3R 360 LOCATION 1.0: one picture of a place in, a 360° panorama out\n\n**What it is for:** every shot of a scene takes its background from the same panorama, so the room stays the same room\n(text alone redraws the room in each shot). Give the video **camera views** cut from the pano (group 5), never the pano itself:\nthe video model copies the panorama's bent projection.\n\n**How to run**\n1. **USE PHOTO?** (group 2) off (default): the place is made from **DESCRIPTION** as an H3-Image still (group 2b: 16:9, the empty place,\n   level camera at eye height). On: load your own **PHOTO** (landscape, level camera at eye height, no tilt) and set its field of view in\n   **CANVAS** (group 3, `h_fov_deg`: 75 for an H3-Image 16:9 still, 54 for a 35 mm photo, 40 for 50 mm).\n2. **SCENE** (group 2; short, caption style, positive): what the whole place looks like, also the parts the photo does not show.\n3. Run. Check **GREEN CHECK** (group 4): \"OK\" = filled. \"GREEN LEFT\" (a top band can stay green, dark interiors are harder) → new **SEED**,\n   or add *the full ceiling or sky above and the full floor or ground below, evenly lit* to SCENE.\n   (**HARMONIZE** in group 4 stays bypassed: the LoRA redraws the photo area, so a colour match to the canvas leaves blotches.)\n4. Results in `output/RealH3/360/NAME/`: `NAME_pano` (1408 × 704, 2:1, opens in any 360 viewer),\n   `NAME_canvas`, `NAME_still` and the four views.\n\n**Outpaint (group 3):** H3-Image + the 360 panorama LoRA at strength 1.0. **LoRA STEPS** (red) = 3: the LoRA works on steps 1–3 of 6 and\nthe base model finishes the last 3 (the setting it was tested with). 6 = the LoRA on all steps.\n\n**Views (group 5):** true rectilinear camera views (straight lines stay straight), level camera, lens in mm full-frame equivalent\n(35 = wide 54°, 50 = medium 40°, 65 = close 31°); below 28 mm only with *allow_wide*. Yaw 0 = the photo's direction, + = to the right,\n180 = reverse angle. Reframe up/down with **shift_y**, not pitch (pitch makes verticals lean). The 1408 pano gives soft views\n(0.12–0.17 pano px per view px): good for backgrounds and start frames, where the video redraws the detail.\n\n**Weak cases:** the photo covers less than ~5 % of the canvas (a 16:9 still at 75° covers 5.1 %), dark interiors, a top band left green.\n\n**Needs:** ComfyUI ≥ 0.45 (MiniMax H3-Image core nodes); the node pack **ComfyUI-Mickmumpitz-Nodes 1.7.3** or newer (install it with the ComfyUI Manager;\nthe H3R 360 nodes run on the CPU, numpy + OpenCV); the 360 panorama LoRA `minimax_h3_image_360_erp_outpaint_lora_v1.safetensors` in `ComfyUI/models/loras`\n(set the file in **360 panorama LoRA**, group 1; the same file under an earlier name, `mickmumpitz-h3-image-360-panorama-v1.safetensors` or `T360c_H3I_ERP_r16_h012_000000800.safetensors`, works too: pick it there)."
+      ],
+      "title": "0 · START HERE"
+    },
+    {
+      "id": 2,
+      "type": "UNETLoader",
+      "pos": [
+        -1000,
+        0
+      ],
+      "size": [
+        560,
+        90
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1,
+            2,
+            8,
+            39
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
+      },
+      "widgets_values": [
+        "minimax_h3_image_pruned_int8_convrot.safetensors",
+        "default"
+      ],
+      "title": "H3-Image DiT (int8 convrot)",
+      "color": "#333",
+      "bgcolor": "#555"
+    },
+    {
+      "id": 3,
+      "type": "CLIPLoader",
+      "pos": [
+        -1000,
+        140
+      ],
+      "size": [
+        560,
+        110
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            4,
+            25
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
+      },
+      "widgets_values": [
+        "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "minimax",
+        "default"
+      ],
+      "title": "Text encoder (Qwen3-VL 32B, type minimax)",
+      "color": "#333",
+      "bgcolor": "#555"
+    },
+    {
+      "id": 4,
+      "type": "VAELoader",
+      "pos": [
+        -1000,
+        300
+      ],
+      "size": [
+        560,
+        70
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            5,
+            17,
+            26,
+            48
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "minimax_h3_image_vae_fp16.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "widgets_values": [
+        "minimax_h3_image_vae_fp16.safetensors"
+      ],
+      "title": "H3-Image VAE",
+      "color": "#333",
+      "bgcolor": "#555"
+    },
+    {
+      "id": 5,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        -1000,
+        420
+      ],
+      "size": [
+        560,
+        110
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            30
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "minimax_h3_image_360_erp_outpaint_lora_v1.safetensors",
+        1.0
+      ],
+      "title": "360 panorama LoRA (H3-Image 360 outpaint) · set the file here",
+      "color": "#322",
+      "bgcolor": "#533"
+    },
+    {
+      "id": 6,
+      "type": "SamplerEulerAncestral",
+      "pos": [
+        -1000,
+        580
+      ],
+      "size": [
+        300,
+        100
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            13,
+            36,
+            44
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SamplerEulerAncestral"
+      },
+      "widgets_values": [
+        1.0,
+        1.0
+      ],
+      "title": "euler_ancestral (eta 1, s_noise 1) · fixed",
+      "color": "#333",
+      "bgcolor": "#555"
+    },
+    {
+      "id": 7,
+      "type": "BasicScheduler",
+      "pos": [
+        -1000,
+        720
+      ],
+      "size": [
+        300,
+        110
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            14,
+            33
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "BasicScheduler"
+      },
+      "widgets_values": [
+        "simple",
+        6,
+        1.0
+      ],
+      "title": "simple · 6 steps · fixed (H3-Image is 6-step distilled)",
+      "color": "#333",
+      "bgcolor": "#555"
+    },
+    {
+      "id": 8,
+      "type": "PrimitiveString",
+      "pos": [
+        -300,
+        0
+      ],
+      "size": [
+        420,
+        80
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            54,
+            57,
+            60,
+            65,
+            70,
+            75,
+            80
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveString"
+      },
+      "widgets_values": [
+        "cafe"
+      ],
+      "title": "NAME (= the folder)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 9,
+      "type": "PrimitiveInt",
+      "pos": [
+        -300,
+        130
+      ],
+      "size": [
+        420,
+        80
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "widgets_values": [
+        101,
+        "increment"
+      ],
+      "title": "SEED (goes up by 1 after each run)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 10,
+      "type": "PrimitiveBoolean",
+      "pos": [
+        -300,
+        260
+      ],
+      "size": [
+        420,
+        80
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            18
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveBoolean"
+      },
+      "widgets_values": [
+        false
+      ],
+      "title": "USE PHOTO? (off = make the still from DESCRIPTION)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 11,
+      "type": "LoadImage",
+      "pos": [
+        -300,
+        390
+      ],
+      "size": [
+        420,
+        400
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            19
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "title": "PHOTO of the place (landscape, level camera, eye height)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 12,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        -300,
+        840
+      ],
+      "size": [
+        560,
+        160
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "widgets_values": [
+        "a photo of a cozy small cafe interior with wooden tables, warm pendant lamps, a counter with a coffee machine, large windows with daylight, no people, taken with a level camera at eye height, a 35 mm lens, natural perspective"
+      ],
+      "title": "DESCRIPTION (used when USE PHOTO? is off; visible attributes, no people)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 13,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        -300,
+        1050
+      ],
+      "size": [
+        560,
+        140
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            24
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "widgets_values": [
+        "a small cafe interior, warm pendant lamps, wooden tables and chairs, a counter with a coffee machine, large windows with daylight"
+      ],
+      "title": "SCENE (short, caption style: the whole place, also what the photo does not show)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 14,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        -300,
+        1240
+      ],
+      "size": [
+        560,
+        120
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            23
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "widgets_values": [
+        "Fill the green spaces according to the image. Outpaint as a seamless 360 equirectangular panorama (2:1). Keep the horizon level. Match left and right edges."
+      ],
+      "title": "FILL instruction (the LoRA's training sentence · leave as is)",
+      "color": "#323",
+      "bgcolor": "#535"
+    },
+    {
+      "id": 15,
+      "type": "RandomNoise",
+      "pos": [
+        300,
+        100
+      ],
+      "size": [
+        300,
+        100
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise_seed",
+          "type": "INT",
+          "link": 3,
+          "widget": {
+            "name": "noise_seed"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            11,
+            34
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        101,
+        "fixed"
+      ],
+      "title": "noise from SEED",
+      "color": "#333",
+      "bgcolor": "#555"
+    },
+    {
+      "id": 16,
+      "type": "MiniMaxH3ImageConditioning",
+      "pos": [
+        -300,
+        1520
+      ],
+      "size": [
+        380,
+        300
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 4
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 5,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "type": "IMAGE",
+          "link": null,
+          "label": "image_1",
+          "localized_name": "images.image_1",
+          "shape": 7
+        },
+        {
+          "name": "images.image_2",
+          "type": "IMAGE",
+          "link": null,
+          "label": "image_2",
+          "localized_name": "images.image_2",
+          "shape": 7
+        },
+        {
+          "name": "images.image_3",
+          "type": "IMAGE",
+          "link": null,
+          "label": "image_3",
+          "localized_name": "images.image_3",
+          "shape": 7
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": 6,
+          "widget": {
+            "name": "prompt"
+          }
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            7,
+            9
+          ]
+        },
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MiniMaxH3ImageConditioning"
+      },
+      "widgets_values": [
+        "",
+        1824,
+        1024
+      ],
+      "title": "STILL · conditioning (16:9, 1824 × 1024)",
+      "color": "#323",
+      "bgcolor": "#535"
+    },
+    {
+      "id": 17,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        -300,
+        1850
+      ],
+      "size": [
+        280,
+        50
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "title": "STILL · negative = zero"
+    },
+    {
+      "id": 18,
+      "type": "CFGGuider",
+      "pos": [
+        120,
+        1520
+      ],
+      "size": [
+        260,
+        100
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 8
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 9
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ],
+      "title": "STILL · cfg 1 (no LoRA)"
+    },
+    {
+      "id": 19,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        120,
+        1660
+      ],
+      "size": [
+        260,
+        150
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 11
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 12
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 13
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 14
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 15
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            16
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "title": "STILL · sampler"
+    },
+    {
+      "id": 20,
+      "type": "VAEDecode",
+      "pos": [
+        120,
+        1840
+      ],
+      "size": [
+        260,
+        60
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 16
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 17
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            20
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "title": "STILL · decode"
+    },
+    {
+      "id": 21,
+      "type": "ComfySwitchNode",
+      "pos": [
+        420,
+        300
+      ],
+      "size": [
+        230,
+        80
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "on_false",
+          "type": "IMAGE",
+          "link": 20,
+          "shape": 7
+        },
+        {
+          "name": "on_true",
+          "type": "IMAGE",
+          "link": 19,
+          "shape": 7
+        },
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "link": 18,
+          "widget": {
+            "name": "switch"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "IMAGE",
+          "links": [
+            21,
+            61
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      },
+      "widgets_values": [
+        true
+      ],
+      "title": "PHOTO or STILL"
+    },
+    {
+      "id": 22,
+      "type": "H3R360CanvasFromPhoto",
+      "pos": [
+        800,
+        0
+      ],
+      "size": [
+        380,
+        200
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 21
+        }
+      ],
+      "outputs": [
+        {
+          "name": "canvas",
+          "type": "IMAGE",
+          "links": [
+            27,
+            52,
+            58
+          ]
+        },
+        {
+          "name": "known_mask",
+          "type": "MASK",
+          "links": [
+            53
+          ]
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": [
+            22
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3R360CanvasFromPhoto",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        1408,
+        704,
+        75.0,
+        0.0,
+        0.0
+      ],
+      "title": "CANVAS (h_fov_deg = the picture's field of view)",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 23,
+      "type": "PreviewAny",
+      "pos": [
+        800,
+        240
+      ],
+      "size": [
+        380,
+        100
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 22
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "title": "how much of the canvas is the picture"
+    },
+    {
+      "id": 24,
+      "type": "StringFormat",
+      "pos": [
+        800,
+        380
+      ],
+      "size": [
+        380,
+        120
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "values.a",
+          "type": "*",
+          "link": 23,
+          "label": "a",
+          "localized_name": "values.a"
+        },
+        {
+          "name": "values.b",
+          "type": "*",
+          "link": 24,
+          "label": "b",
+          "localized_name": "values.b"
+        },
+        {
+          "name": "f_string",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "f_string"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            28
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "{a} {b}"
+      ],
+      "title": "prompt = FILL + SCENE"
+    },
+    {
+      "id": 25,
+      "type": "MiniMaxH3ImageConditioning",
+      "pos": [
+        800,
+        540
+      ],
+      "size": [
+        380,
+        300
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 25
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 26,
+          "shape": 7
+        },
+        {
+          "name": "images.image_1",
+          "type": "IMAGE",
+          "link": 27,
+          "label": "image_1",
+          "localized_name": "images.image_1",
+          "shape": 7
+        },
+        {
+          "name": "images.image_2",
+          "type": "IMAGE",
+          "link": null,
+          "label": "image_2",
+          "localized_name": "images.image_2",
+          "shape": 7
+        },
+        {
+          "name": "images.image_3",
+          "type": "IMAGE",
+          "link": null,
+          "label": "image_3",
+          "localized_name": "images.image_3",
+          "shape": 7
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": 28,
+          "widget": {
+            "name": "prompt"
+          }
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "height"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            29,
+            31,
+            40
+          ]
+        },
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            38
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MiniMaxH3ImageConditioning"
+      },
+      "widgets_values": [
+        "",
+        1408,
+        704
+      ],
+      "title": "OUTPAINT · conditioning (Picture 1 = the canvas, 1408 × 704)",
+      "color": "#323",
+      "bgcolor": "#535"
+    },
+    {
+      "id": 26,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        800,
+        870
+      ],
+      "size": [
+        280,
+        50
+      ],
+      "flags": {},
+      "order": 25,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 29
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            32,
+            41
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "title": "OUTPAINT · negative = zero (cfg 1)"
+    },
+    {
+      "id": 27,
+      "type": "CFGGuider",
+      "pos": [
+        1220,
+        540
+      ],
+      "size": [
+        260,
+        100
+      ],
+      "flags": {},
+      "order": 26,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 30
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 31
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 32
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            35
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ],
+      "title": "OUTPAINT · cfg 1 · ERP LoRA (steps 1-3)"
+    },
+    {
+      "id": 28,
+      "type": "SplitSigmas",
+      "pos": [
+        1520,
+        540
+      ],
+      "size": [
+        300,
+        80
+      ],
+      "flags": {},
+      "order": 27,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 33
+        },
+        {
+          "name": "step",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "step"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "high_sigmas",
+          "type": "SIGMAS",
+          "links": [
+            37
+          ]
+        },
+        {
+          "name": "low_sigmas",
+          "type": "SIGMAS",
+          "links": [
+            45
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SplitSigmas"
+      },
+      "widgets_values": [
+        3
+      ],
+      "title": "LoRA STEPS: the ERP LoRA on steps 1..N of 6 (3 = the evals)",
+      "color": "#322",
+      "bgcolor": "#533"
+    },
+    {
+      "id": 29,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1220,
+        680
+      ],
+      "size": [
+        260,
+        150
+      ],
+      "flags": {},
+      "order": 28,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 34
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 35
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 36
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 37
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 38
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            46
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "title": "OUTPAINT · sampler · steps 1-3 (ERP LoRA)"
+    },
+    {
+      "id": 30,
+      "type": "CFGGuider",
+      "pos": [
+        1520,
+        650
+      ],
+      "size": [
+        260,
+        100
+      ],
+      "flags": {},
+      "order": 29,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 39
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 40
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 41
+        }
+      ],
+      "outputs": [
+        {
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            43
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        1.0
+      ],
+      "title": "OUTPAINT · cfg 1 · base model (rest of the steps)"
+    },
+    {
+      "id": 31,
+      "type": "DisableNoise",
+      "pos": [
+        1520,
+        790
+      ],
+      "size": [
+        260,
+        40
+      ],
+      "flags": {},
+      "order": 30,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            42
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "DisableNoise"
+      },
+      "title": "no new noise (continue the latent)"
+    },
+    {
+      "id": 32,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        1520,
+        860
+      ],
+      "size": [
+        260,
+        150
+      ],
+      "flags": {},
+      "order": 31,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 42
+        },
+        {
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 43
+        },
+        {
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 44
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 45
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 46
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            47
+          ]
+        },
+        {
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "title": "OUTPAINT · sampler · rest of the steps (base model)"
+    },
+    {
+      "id": 33,
+      "type": "VAEDecode",
+      "pos": [
+        1220,
+        860
+      ],
+      "size": [
+        260,
+        60
+      ],
+      "flags": {},
+      "order": 32,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 47
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 48
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            49,
+            51
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "title": "OUTPAINT · decode"
+    },
+    {
+      "id": 34,
+      "type": "H3R360GreenCheck",
+      "pos": [
+        1900,
+        0
+      ],
+      "size": [
+        380,
+        80
+      ],
+      "flags": {},
+      "order": 33,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pano",
+          "type": "IMAGE",
+          "link": 49
+        }
+      ],
+      "outputs": [
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            50
+          ]
+        },
+        {
+          "name": "ok",
+          "type": "BOOLEAN",
+          "links": []
+        },
+        {
+          "name": "green_pct",
+          "type": "FLOAT",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3R360GreenCheck",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [],
+      "title": "GREEN CHECK (raw pano)",
+      "color": "#322",
+      "bgcolor": "#533"
+    },
+    {
+      "id": 35,
+      "type": "PreviewAny",
+      "pos": [
+        1900,
+        110
+      ],
+      "size": [
+        380,
+        120
+      ],
+      "flags": {},
+      "order": 34,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 50
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "title": "GREEN CHECK · OK, or GREEN LEFT → new SEED",
+      "color": "#322",
+      "bgcolor": "#533"
+    },
+    {
+      "id": 36,
+      "type": "H3R360Harmonize",
+      "pos": [
+        1900,
+        270
+      ],
+      "size": [
+        380,
+        120
+      ],
+      "flags": {},
+      "order": 35,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "pano",
+          "type": "IMAGE",
+          "link": 51
+        },
+        {
+          "name": "canvas",
+          "type": "IMAGE",
+          "link": 52
+        },
+        {
+          "name": "known_mask",
+          "type": "MASK",
+          "link": 53
+        }
+      ],
+      "outputs": [
+        {
+          "name": "pano",
+          "type": "IMAGE",
+          "links": [
+            55,
+            63,
+            68,
+            73,
+            78
+          ]
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3R360Harmonize",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        1.0
+      ],
+      "title": "HARMONIZE · bypassed (the LoRA redraws the photo area: a colour match leaves blotches)"
+    },
+    {
+      "id": 37,
+      "type": "StringFormat",
+      "pos": [
+        1900,
+        420
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {},
+      "order": 36,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "values.a",
+          "type": "*",
+          "link": 54,
+          "label": "a",
+          "localized_name": "values.a"
+        },
+        {
+          "name": "f_string",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "f_string"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            56
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "RealH3/360/{a}/{a}_pano"
+      ],
+      "title": "path pano"
+    },
+    {
+      "id": 38,
+      "type": "SaveImage",
+      "pos": [
+        1900,
+        560
+      ],
+      "size": [
+        700,
+        400
+      ],
+      "flags": {},
+      "order": 37,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 55
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": 56,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "x"
+      ],
+      "title": "NAME_pano.png (2:1, opens in a 360 viewer)"
+    },
+    {
+      "id": 39,
+      "type": "StringFormat",
+      "pos": [
+        1900,
+        1000
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {},
+      "order": 38,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "values.a",
+          "type": "*",
+          "link": 57,
+          "label": "a",
+          "localized_name": "values.a"
+        },
+        {
+          "name": "f_string",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "f_string"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            59
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "RealH3/360/{a}/{a}_canvas"
+      ],
+      "title": "path canvas"
+    },
+    {
+      "id": 40,
+      "type": "SaveImage",
+      "pos": [
+        1900,
+        1140
+      ],
+      "size": [
+        420,
+        260
+      ],
+      "flags": {},
+      "order": 39,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 58
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": 59,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "x"
+      ],
+      "title": "NAME_canvas.png"
+    },
+    {
+      "id": 41,
+      "type": "StringFormat",
+      "pos": [
+        2360,
+        1000
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {},
+      "order": 40,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "values.a",
+          "type": "*",
+          "link": 60,
+          "label": "a",
+          "localized_name": "values.a"
+        },
+        {
+          "name": "f_string",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "f_string"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            62
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "RealH3/360/{a}/{a}_still"
+      ],
+      "title": "path still"
+    },
+    {
+      "id": 42,
+      "type": "SaveImage",
+      "pos": [
+        2360,
+        1140
+      ],
+      "size": [
+        420,
+        260
+      ],
+      "flags": {},
+      "order": 41,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 61
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": 62,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "x"
+      ],
+      "title": "NAME_still.png"
+    },
+    {
+      "id": 43,
+      "type": "H3R360View",
+      "pos": [
+        3000,
+        0
+      ],
+      "size": [
+        380,
+        260
+      ],
+      "flags": {},
+      "order": 42,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pano",
+          "type": "IMAGE",
+          "link": 63
+        }
+      ],
+      "outputs": [
+        {
+          "name": "view",
+          "type": "IMAGE",
+          "links": [
+            66
+          ]
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": [
+            64
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3R360View",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        0.0,
+        35.0,
+        1344,
+        768,
+        0.0,
+        0.0,
+        false
+      ],
+      "title": "VIEW · WIDE · front · 35 mm",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 44,
+      "type": "PreviewAny",
+      "pos": [
+        3000,
+        290
+      ],
+      "size": [
+        380,
+        90
+      ],
+      "flags": {},
+      "order": 43,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 64
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "title": "WIDE · front · 35 mm · lens / sharpness"
+    },
+    {
+      "id": 45,
+      "type": "StringFormat",
+      "pos": [
+        3420,
+        0
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {},
+      "order": 44,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "values.a",
+          "type": "*",
+          "link": 65,
+          "label": "a",
+          "localized_name": "values.a"
+        },
+        {
+          "name": "f_string",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "f_string"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            67
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "RealH3/360/{a}/{a}_view_wide_front_35_mm"
+      ],
+      "title": "path view_wide_front_35_mm"
+    },
+    {
+      "id": 46,
+      "type": "SaveImage",
+      "pos": [
+        3420,
+        140
+      ],
+      "size": [
+        460,
+        300
+      ],
+      "flags": {},
+      "order": 45,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 66
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": 67,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "x"
+      ],
+      "title": "NAME_view_wide_front_35_mm.png"
+    },
+    {
+      "id": 47,
+      "type": "H3R360View",
+      "pos": [
+        3000,
+        520
+      ],
+      "size": [
+        380,
+        260
+      ],
+      "flags": {},
+      "order": 46,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pano",
+          "type": "IMAGE",
+          "link": 68
+        }
+      ],
+      "outputs": [
+        {
+          "name": "view",
+          "type": "IMAGE",
+          "links": [
+            71
+          ]
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": [
+            69
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3R360View",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        40.0,
+        50.0,
+        1344,
+        768,
+        0.0,
+        0.0,
+        false
+      ],
+      "title": "VIEW · OVER THE SHOULDER A · +40° · 50 mm",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 48,
+      "type": "PreviewAny",
+      "pos": [
+        3000,
+        810
+      ],
+      "size": [
+        380,
+        90
+      ],
+      "flags": {},
+      "order": 47,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 69
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "title": "OVER THE SHOULDER A · +40° · 50 mm · lens / sharpness"
+    },
+    {
+      "id": 49,
+      "type": "StringFormat",
+      "pos": [
+        3420,
+        520
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {},
+      "order": 48,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "values.a",
+          "type": "*",
+          "link": 70,
+          "label": "a",
+          "localized_name": "values.a"
+        },
+        {
+          "name": "f_string",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "f_string"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            72
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "RealH3/360/{a}/{a}_view_over_the_shoulder_a_p40_50_mm"
+      ],
+      "title": "path view_over_the_shoulder_a_p40_50_mm"
+    },
+    {
+      "id": 50,
+      "type": "SaveImage",
+      "pos": [
+        3420,
+        660
+      ],
+      "size": [
+        460,
+        300
+      ],
+      "flags": {},
+      "order": 49,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 71
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": 72,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "x"
+      ],
+      "title": "NAME_view_over_the_shoulder_a_p40_50_mm.png"
+    },
+    {
+      "id": 51,
+      "type": "H3R360View",
+      "pos": [
+        3000,
+        1040
+      ],
+      "size": [
+        380,
+        260
+      ],
+      "flags": {},
+      "order": 50,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pano",
+          "type": "IMAGE",
+          "link": 73
+        }
+      ],
+      "outputs": [
+        {
+          "name": "view",
+          "type": "IMAGE",
+          "links": [
+            76
+          ]
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": [
+            74
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3R360View",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        -40.0,
+        50.0,
+        1344,
+        768,
+        0.0,
+        0.0,
+        false
+      ],
+      "title": "VIEW · OVER THE SHOULDER B · −40° · 50 mm",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 52,
+      "type": "PreviewAny",
+      "pos": [
+        3000,
+        1330
+      ],
+      "size": [
+        380,
+        90
+      ],
+      "flags": {},
+      "order": 51,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 74
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "title": "OVER THE SHOULDER B · −40° · 50 mm · lens / sharpness"
+    },
+    {
+      "id": 53,
+      "type": "StringFormat",
+      "pos": [
+        3420,
+        1040
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {},
+      "order": 52,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "values.a",
+          "type": "*",
+          "link": 75,
+          "label": "a",
+          "localized_name": "values.a"
+        },
+        {
+          "name": "f_string",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "f_string"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            77
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "RealH3/360/{a}/{a}_view_over_the_shoulder_b_m40_50_mm"
+      ],
+      "title": "path view_over_the_shoulder_b_m40_50_mm"
+    },
+    {
+      "id": 54,
+      "type": "SaveImage",
+      "pos": [
+        3420,
+        1180
+      ],
+      "size": [
+        460,
+        300
+      ],
+      "flags": {},
+      "order": 53,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 76
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": 77,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "x"
+      ],
+      "title": "NAME_view_over_the_shoulder_b_m40_50_mm.png"
+    },
+    {
+      "id": 55,
+      "type": "H3R360View",
+      "pos": [
+        3000,
+        1560
+      ],
+      "size": [
+        380,
+        260
+      ],
+      "flags": {},
+      "order": 54,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "pano",
+          "type": "IMAGE",
+          "link": 78
+        }
+      ],
+      "outputs": [
+        {
+          "name": "view",
+          "type": "IMAGE",
+          "links": [
+            81
+          ]
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": [
+            79
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3R360View",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        180.0,
+        40.0,
+        1344,
+        768,
+        0.0,
+        0.0,
+        false
+      ],
+      "title": "VIEW · REVERSE · 180° · 40 mm",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 56,
+      "type": "PreviewAny",
+      "pos": [
+        3000,
+        1850
+      ],
+      "size": [
+        380,
+        90
+      ],
+      "flags": {},
+      "order": 55,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 79
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "widgets_values": [],
+      "title": "REVERSE · 180° · 40 mm · lens / sharpness"
+    },
+    {
+      "id": 57,
+      "type": "StringFormat",
+      "pos": [
+        3420,
+        1560
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {},
+      "order": 56,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "values.a",
+          "type": "*",
+          "link": 80,
+          "label": "a",
+          "localized_name": "values.a"
+        },
+        {
+          "name": "f_string",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "f_string"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            82
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "RealH3/360/{a}/{a}_view_reverse_180_40_mm"
+      ],
+      "title": "path view_reverse_180_40_mm"
+    },
+    {
+      "id": 58,
+      "type": "SaveImage",
+      "pos": [
+        3420,
+        1700
+      ],
+      "size": [
+        460,
+        300
+      ],
+      "flags": {},
+      "order": 57,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 81
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": 82,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "x"
+      ],
+      "title": "NAME_view_reverse_180_40_mm.png"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      5,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      7,
+      0,
+      "MODEL"
+    ],
+    [
+      3,
+      9,
+      0,
+      15,
+      0,
+      "INT"
+    ],
+    [
+      4,
+      3,
+      0,
+      16,
+      0,
+      "CLIP"
+    ],
+    [
+      5,
+      4,
+      0,
+      16,
+      1,
+      "VAE"
+    ],
+    [
+      6,
+      12,
+      0,
+      16,
+      5,
+      "STRING"
+    ],
+    [
+      7,
+      16,
+      0,
+      17,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      8,
+      2,
+      0,
+      18,
+      0,
+      "MODEL"
+    ],
+    [
+      9,
+      16,
+      0,
+      18,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      10,
+      17,
+      0,
+      18,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      11,
+      15,
+      0,
+      19,
+      0,
+      "NOISE"
+    ],
+    [
+      12,
+      18,
+      0,
+      19,
+      1,
+      "GUIDER"
+    ],
+    [
+      13,
+      6,
+      0,
+      19,
+      2,
+      "SAMPLER"
+    ],
+    [
+      14,
+      7,
+      0,
+      19,
+      3,
+      "SIGMAS"
+    ],
+    [
+      15,
+      16,
+      1,
+      19,
+      4,
+      "LATENT"
+    ],
+    [
+      16,
+      19,
+      0,
+      20,
+      0,
+      "LATENT"
+    ],
+    [
+      17,
+      4,
+      0,
+      20,
+      1,
+      "VAE"
+    ],
+    [
+      18,
+      10,
+      0,
+      21,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      19,
+      11,
+      0,
+      21,
+      1,
+      "IMAGE"
+    ],
+    [
+      20,
+      20,
+      0,
+      21,
+      0,
+      "IMAGE"
+    ],
+    [
+      21,
+      21,
+      0,
+      22,
+      0,
+      "IMAGE"
+    ],
+    [
+      22,
+      22,
+      2,
+      23,
+      0,
+      "STRING"
+    ],
+    [
+      23,
+      14,
+      0,
+      24,
+      0,
+      "STRING"
+    ],
+    [
+      24,
+      13,
+      0,
+      24,
+      1,
+      "STRING"
+    ],
+    [
+      25,
+      3,
+      0,
+      25,
+      0,
+      "CLIP"
+    ],
+    [
+      26,
+      4,
+      0,
+      25,
+      1,
+      "VAE"
+    ],
+    [
+      27,
+      22,
+      0,
+      25,
+      2,
+      "IMAGE"
+    ],
+    [
+      28,
+      24,
+      0,
+      25,
+      5,
+      "STRING"
+    ],
+    [
+      29,
+      25,
+      0,
+      26,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      30,
+      5,
+      0,
+      27,
+      0,
+      "MODEL"
+    ],
+    [
+      31,
+      25,
+      0,
+      27,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      32,
+      26,
+      0,
+      27,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      33,
+      7,
+      0,
+      28,
+      0,
+      "SIGMAS"
+    ],
+    [
+      34,
+      15,
+      0,
+      29,
+      0,
+      "NOISE"
+    ],
+    [
+      35,
+      27,
+      0,
+      29,
+      1,
+      "GUIDER"
+    ],
+    [
+      36,
+      6,
+      0,
+      29,
+      2,
+      "SAMPLER"
+    ],
+    [
+      37,
+      28,
+      0,
+      29,
+      3,
+      "SIGMAS"
+    ],
+    [
+      38,
+      25,
+      1,
+      29,
+      4,
+      "LATENT"
+    ],
+    [
+      39,
+      2,
+      0,
+      30,
+      0,
+      "MODEL"
+    ],
+    [
+      40,
+      25,
+      0,
+      30,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      41,
+      26,
+      0,
+      30,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      42,
+      31,
+      0,
+      32,
+      0,
+      "NOISE"
+    ],
+    [
+      43,
+      30,
+      0,
+      32,
+      1,
+      "GUIDER"
+    ],
+    [
+      44,
+      6,
+      0,
+      32,
+      2,
+      "SAMPLER"
+    ],
+    [
+      45,
+      28,
+      1,
+      32,
+      3,
+      "SIGMAS"
+    ],
+    [
+      46,
+      29,
+      0,
+      32,
+      4,
+      "LATENT"
+    ],
+    [
+      47,
+      32,
+      0,
+      33,
+      0,
+      "LATENT"
+    ],
+    [
+      48,
+      4,
+      0,
+      33,
+      1,
+      "VAE"
+    ],
+    [
+      49,
+      33,
+      0,
+      34,
+      0,
+      "IMAGE"
+    ],
+    [
+      50,
+      34,
+      0,
+      35,
+      0,
+      "STRING"
+    ],
+    [
+      51,
+      33,
+      0,
+      36,
+      0,
+      "IMAGE"
+    ],
+    [
+      52,
+      22,
+      0,
+      36,
+      1,
+      "IMAGE"
+    ],
+    [
+      53,
+      22,
+      1,
+      36,
+      2,
+      "MASK"
+    ],
+    [
+      54,
+      8,
+      0,
+      37,
+      0,
+      "STRING"
+    ],
+    [
+      55,
+      36,
+      0,
+      38,
+      0,
+      "IMAGE"
+    ],
+    [
+      56,
+      37,
+      0,
+      38,
+      1,
+      "STRING"
+    ],
+    [
+      57,
+      8,
+      0,
+      39,
+      0,
+      "STRING"
+    ],
+    [
+      58,
+      22,
+      0,
+      40,
+      0,
+      "IMAGE"
+    ],
+    [
+      59,
+      39,
+      0,
+      40,
+      1,
+      "STRING"
+    ],
+    [
+      60,
+      8,
+      0,
+      41,
+      0,
+      "STRING"
+    ],
+    [
+      61,
+      21,
+      0,
+      42,
+      0,
+      "IMAGE"
+    ],
+    [
+      62,
+      41,
+      0,
+      42,
+      1,
+      "STRING"
+    ],
+    [
+      63,
+      36,
+      0,
+      43,
+      0,
+      "IMAGE"
+    ],
+    [
+      64,
+      43,
+      1,
+      44,
+      0,
+      "STRING"
+    ],
+    [
+      65,
+      8,
+      0,
+      45,
+      0,
+      "STRING"
+    ],
+    [
+      66,
+      43,
+      0,
+      46,
+      0,
+      "IMAGE"
+    ],
+    [
+      67,
+      45,
+      0,
+      46,
+      1,
+      "STRING"
+    ],
+    [
+      68,
+      36,
+      0,
+      47,
+      0,
+      "IMAGE"
+    ],
+    [
+      69,
+      47,
+      1,
+      48,
+      0,
+      "STRING"
+    ],
+    [
+      70,
+      8,
+      0,
+      49,
+      0,
+      "STRING"
+    ],
+    [
+      71,
+      47,
+      0,
+      50,
+      0,
+      "IMAGE"
+    ],
+    [
+      72,
+      49,
+      0,
+      50,
+      1,
+      "STRING"
+    ],
+    [
+      73,
+      36,
+      0,
+      51,
+      0,
+      "IMAGE"
+    ],
+    [
+      74,
+      51,
+      1,
+      52,
+      0,
+      "STRING"
+    ],
+    [
+      75,
+      8,
+      0,
+      53,
+      0,
+      "STRING"
+    ],
+    [
+      76,
+      51,
+      0,
+      54,
+      0,
+      "IMAGE"
+    ],
+    [
+      77,
+      53,
+      0,
+      54,
+      1,
+      "STRING"
+    ],
+    [
+      78,
+      36,
+      0,
+      55,
+      0,
+      "IMAGE"
+    ],
+    [
+      79,
+      55,
+      1,
+      56,
+      0,
+      "STRING"
+    ],
+    [
+      80,
+      8,
+      0,
+      57,
+      0,
+      "STRING"
+    ],
+    [
+      81,
+      55,
+      0,
+      58,
+      0,
+      "IMAGE"
+    ],
+    [
+      82,
+      57,
+      0,
+      58,
+      1,
+      "STRING"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · MODELS (grey: leave alone; red: the LoRA file)",
+      "bounding": [
+        -1020,
+        -90,
+        600,
+        960
+      ],
+      "color": "#888",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2 · YOUR PLACE (green: your inputs)",
+      "bounding": [
+        -320,
+        -90,
+        1000,
+        1470
+      ],
+      "color": "#8A8",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "2b · STILL from DESCRIPTION (runs only when USE PHOTO? is off)",
+      "bounding": [
+        -320,
+        1450,
+        1000,
+        480
+      ],
+      "color": "#A8A",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "3 · OUTPAINT (canvas → H3-Image + ERP LoRA → 360 pano)",
+      "bounding": [
+        780,
+        -90,
+        1060,
+        1140
+      ],
+      "color": "#A8A",
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "4 · FINISH (green check · harmonize · save)",
+      "bounding": [
+        1880,
+        -90,
+        1060,
+        1500
+      ],
+      "color": "#A88",
+      "flags": {}
+    },
+    {
+      "id": 6,
+      "title": "5 · CAMERA VIEWS (rectilinear, level, normal lenses; yaw 0 = the photo's direction, + = right) · copy a VIEW node for more",
+      "bounding": [
+        2980,
+        -90,
+        1000,
+        2120
+      ],
+      "color": "#8A8",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.35,
+      "offset": [
+        1500,
+        400
+      ]
+    },
+    "frontendVersion": "1.58.5"
+  },
+  "version": 0.4
+}

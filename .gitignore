@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+h3r_env/
+logs/
+*.log
+outputs/
+models/*.safetensors
+.DS_Store
+Thumbs.db

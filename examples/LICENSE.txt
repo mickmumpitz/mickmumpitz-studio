@@ -1,0 +1,8 @@
+These example files are provided for educational purposes only.
+No commercial use. You may pass them on only as part of the H3R Realism Pack (a copy or a fork of it), unchanged and
+together with this file. Do not share, re-upload or resell them on their own, in whole or in part.
+The characters and images (Lena Novak, Grace Okafor, Taro Shimizu and all related material) belong to Mickmumpitz.
+They are invented characters made with AI; they do not show real people.
+The MiniMax H3 model is subject to its own license (MiniMax H3 Community License); the workflows need it to run.
+That license does not cover the EU, the UK, South Korea and the USA. If you live or work there, apply for your
+license with MiniMax's form first: https://platform.minimax.io/h3-license (fill it out yourself).

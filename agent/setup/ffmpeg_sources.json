@@ -1,0 +1,60 @@
+{
+ "_about": [
+  "Where the setup gets ffmpeg after the user's yes (the pack ships no ffmpeg binaries).",
+  "download: url + sha256. sha256 null = the line for the archive in checksums_url (the same release) is used; a fixed url (a dated release or a mirror) with its sha256 pins one exact file. Only ffmpeg and LICENSE.txt are taken from the archive. When the named file is no longer in the release (it keeps only its newest FFmpeg versions), the newest numbered build of the same platform and licence in that checksums file is used.",
+  "winget: Windows with winget. brew: macOS with Homebrew. manual: what the user can do by hand."
+ ],
+ "download": {
+  "win-x64": {
+   "platform": "win-x64",
+   "name": "FFmpeg 9.1 static build (win-x64, LGPL)",
+   "from": "FFmpeg-Builds on GitHub",
+   "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-lgpl-9.1.zip",
+   "checksums_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/checksums.sha256",
+   "sha256": null,
+   "license": "LGPL-3.0 (no GPL parts; H.264 via OpenH264)",
+   "approx_mb": 180
+  },
+  "win-arm64": {
+   "platform": "win-arm64",
+   "name": "FFmpeg 9.1 static build (win-arm64, LGPL)",
+   "from": "FFmpeg-Builds on GitHub",
+   "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-winarm64-lgpl-9.1.zip",
+   "checksums_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/checksums.sha256",
+   "sha256": null,
+   "license": "LGPL-3.0 (no GPL parts; H.264 via OpenH264)",
+   "approx_mb": 130
+  },
+  "linux-x64": {
+   "platform": "linux-x64",
+   "name": "FFmpeg 9.1 static build (linux-x64, LGPL)",
+   "from": "FFmpeg-Builds on GitHub",
+   "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linux64-lgpl-9.1.tar.xz",
+   "checksums_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/checksums.sha256",
+   "sha256": null,
+   "license": "LGPL-3.0 (no GPL parts; H.264 via OpenH264)",
+   "approx_mb": 60
+  },
+  "linux-arm64": {
+   "platform": "linux-arm64",
+   "name": "FFmpeg 9.1 static build (linux-arm64, LGPL)",
+   "from": "FFmpeg-Builds on GitHub",
+   "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linuxarm64-lgpl-9.1.tar.xz",
+   "checksums_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/checksums.sha256",
+   "sha256": null,
+   "license": "LGPL-3.0 (no GPL parts; H.264 via OpenH264)",
+   "approx_mb": 50
+  }
+ },
+ "winget": {
+  "id": "Gyan.FFmpeg",
+  "what": "FFmpeg full build from gyan.dev",
+  "license": "GPL-3.0",
+  "approx_mb": 200
+ },
+ "brew": {
+  "license": "LGPL-2.1 or later / GPL (Homebrew's ffmpeg)",
+  "approx_mb": 100
+ },
+ "manual": "https://ffmpeg.org/download.html (Windows: winget install Gyan.FFmpeg; Linux: your package manager, e.g. sudo apt install ffmpeg; macOS: brew install ffmpeg)"
+}

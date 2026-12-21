@@ -1,0 +1,616 @@
+{
+  "id": "h3r-upscale-k6-1-0",
+  "revision": 0,
+  "last_node_id": 11,
+  "last_link_id": 13,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadVideo",
+      "pos": [
+        0,
+        100
+      ],
+      "size": [
+        360,
+        520
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "your_render.mp4",
+        "image"
+      ],
+      "title": "LOAD VIDEO",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 2,
+      "type": "GetVideoComponents",
+      "pos": [
+        400,
+        100
+      ],
+      "size": [
+        260,
+        90
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            5,
+            7,
+            9
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            11
+          ]
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "GetVideoComponents",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 3,
+      "type": "UNETLoader",
+      "pos": [
+        0,
+        700
+      ],
+      "size": [
+        420,
+        90
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "Kandinsky-6.0-VSR-distilled2steps-5s-Diffusers\\transformer\\diffusion_pytorch_model.safetensors",
+        "default"
+      ],
+      "title": "K6 MODEL"
+    },
+    {
+      "id": 4,
+      "type": "MickmumpitzKandinsky6SRVAELoader",
+      "pos": [
+        0,
+        830
+      ],
+      "size": [
+        420,
+        70
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "sr_vae",
+          "type": "K6_SR_VAE",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MickmumpitzKandinsky6SRVAELoader",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        "Kandinsky-6.0-VSR-distilled2steps-5s-Diffusers\\vae\\diffusion_pytorch_model.safetensors"
+      ],
+      "title": "K6 VAE"
+    },
+    {
+      "id": 5,
+      "type": "MickmumpitzKandinsky6LatentUpscalerLoader",
+      "pos": [
+        0,
+        940
+      ],
+      "size": [
+        420,
+        90
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "latent_upscaler",
+          "type": "K6_LATENT_UPSCALER",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MickmumpitzKandinsky6LatentUpscalerLoader",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        "Kandinsky-6.0-VSR-distilled2steps-5s-Diffusers\\latent_upscaler\\diffusion_pytorch_model.safetensors",
+        "2x"
+      ],
+      "title": "K6 LATENT UPSCALER"
+    },
+    {
+      "id": 6,
+      "type": "H3RKandinsky6AnyLength",
+      "pos": [
+        700,
+        100
+      ],
+      "size": [
+        360,
+        330
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "sr_model",
+          "type": "MODEL",
+          "link": 2
+        },
+        {
+          "name": "sr_vae",
+          "type": "K6_SR_VAE",
+          "link": 3
+        },
+        {
+          "name": "latent_upscaler",
+          "type": "K6_LATENT_UPSCALER",
+          "link": 4
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3RKandinsky6AnyLength",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        42,
+        "fixed",
+        5,
+        "2x",
+        0.2,
+        24.0,
+        57,
+        true
+      ],
+      "title": "1 KANDINSKY 6 UPSCALE"
+    },
+    {
+      "id": 7,
+      "type": "MickmumpitzDetailSplit",
+      "pos": [
+        1100,
+        100
+      ],
+      "size": [
+        340,
+        250
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "upscaled",
+          "type": "IMAGE",
+          "link": 6
+        },
+        {
+          "name": "source",
+          "type": "IMAGE",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            8
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MickmumpitzDetailSplit",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        0.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        8
+      ],
+      "title": "2 DETAIL SPLIT"
+    },
+    {
+      "id": 8,
+      "type": "MickmumpitzDetailStabilizer",
+      "pos": [
+        1480,
+        100
+      ],
+      "size": [
+        340,
+        270
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 8
+        },
+        {
+          "name": "guide",
+          "type": "IMAGE",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            10
+          ]
+        },
+        {
+          "name": "protection_map",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MickmumpitzDetailStabilizer",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        4,
+        1.0,
+        3.0,
+        1.0,
+        1.0,
+        720
+      ],
+      "title": "3 DETAIL STABILIZER (bypassed)"
+    },
+    {
+      "id": 9,
+      "type": "CreateVideo",
+      "pos": [
+        1860,
+        100
+      ],
+      "size": [
+        260,
+        110
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 10
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 11
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 12,
+          "widget": {
+            "name": "fps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CreateVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        24.0
+      ]
+    },
+    {
+      "id": 10,
+      "type": "SaveVideo",
+      "pos": [
+        2160,
+        100
+      ],
+      "size": [
+        420,
+        520
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 13
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "RealH3/Upscale/H3R_k6x2",
+        "auto",
+        "auto"
+      ]
+    },
+    {
+      "id": 11,
+      "type": "MarkdownNote",
+      "pos": [
+        700,
+        700
+      ],
+      "size": [
+        900,
+        620
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "## H3R UPSCALE K6 (2x video upscale)\n\n**What it does:** makes a clip twice as big and sharper while keeping the faces, colours and light of the original.\n\n1. **LOAD VIDEO**: pick your clip (any length; an H3 shot is about 5 s).\n2. Run. The result is in `output/RealH3/Upscale/` with the clip's own sound.\n\n**The steps (left to right)**\n- **1 KANDINSKY 6 UPSCALE**: Kandinsky 6 video upscaler, 2x. It works on 57 frames at a time; the pieces overlap and are blended,\n  so long clips work too. Seed 42, 5 steps (the tested settings).\n- **2 DETAIL SPLIT**: shapes, colour and light come from the original clip (enlarged); only the fine detail comes from the\n  upscaler. *detail* 1.0 (the default) keeps the full detail, the most texture; a lower value (0.7) gives less flicker.\n- **3 DETAIL STABILIZER** (off: bypassed): steadies flickering fine detail (hair, leaves)\n  by blending it with the neighbouring frames along the motion. Ctrl+B switches it on or off.\n\n**Needs:** ComfyUI 0.45 or newer; the node pack **ComfyUI-Mickmumpitz-Nodes 1.7.3** or newer (MIT: Kandinsky 6 VSR, Detail Split,\nH3R Kandinsky 6 any length);\nthe Kandinsky 6 VSR files (folder `Kandinsky-6.0-VSR-distilled2steps-5s-Diffusers`, about 17.5 GB, MIT licence) in `models/diffusion_models`.\nThe setup agent can download them after your yes.\n**Tested so far:** on one computer (96 GB card, 64 GB RAM): a 5 s clip peaks at about 48 GB of system memory (about 43 GB with\n`--highvram` on big cards); machines with 64 GB of RAM in total are not yet confirmed. The H3R node runs Kandinsky in 57-frame\nwindows (the published node alone keeps only the first 121 frames) and decodes in pieces.\n\n**Speed and memory:** a 5 s 1344×768 clip becomes 2688×1536 in about 11 min on a 96 GB workstation card. Not yet tested on\ncards with 32 GB or less; it may run out of memory there."
+      ],
+      "title": "START HERE",
+      "color": "#222",
+      "bgcolor": "#000"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "VIDEO"
+    ],
+    [
+      2,
+      3,
+      0,
+      6,
+      0,
+      "MODEL"
+    ],
+    [
+      3,
+      4,
+      0,
+      6,
+      1,
+      "K6_SR_VAE"
+    ],
+    [
+      4,
+      5,
+      0,
+      6,
+      2,
+      "K6_LATENT_UPSCALER"
+    ],
+    [
+      5,
+      2,
+      0,
+      6,
+      3,
+      "IMAGE"
+    ],
+    [
+      6,
+      6,
+      0,
+      7,
+      0,
+      "IMAGE"
+    ],
+    [
+      7,
+      2,
+      0,
+      7,
+      1,
+      "IMAGE"
+    ],
+    [
+      8,
+      7,
+      0,
+      8,
+      0,
+      "IMAGE"
+    ],
+    [
+      9,
+      2,
+      0,
+      8,
+      1,
+      "IMAGE"
+    ],
+    [
+      10,
+      8,
+      0,
+      9,
+      0,
+      "IMAGE"
+    ],
+    [
+      11,
+      2,
+      1,
+      9,
+      1,
+      "AUDIO"
+    ],
+    [
+      12,
+      2,
+      2,
+      9,
+      2,
+      "FLOAT"
+    ],
+    [
+      13,
+      9,
+      0,
+      10,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "UPSCALE 2x (Kandinsky 6 + detail split)",
+      "bounding": [
+        680,
+        40,
+        1160,
+        520
+      ],
+      "color": "#3f789e",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "KANDINSKY 6 FILES",
+      "bounding": [
+        -20,
+        640,
+        460,
+        420
+      ],
+      "color": "#8A8",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.6,
+      "offset": [
+        100,
+        100
+      ]
+    }
+  },
+  "version": 0.4
+}

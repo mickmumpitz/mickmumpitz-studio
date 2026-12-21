@@ -1,0 +1,10 @@
+MiniMax H3 is licensed under the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax. All Rights Reserved.
+
+Full license text: LICENSE_MiniMax-H3.txt (copy of https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE, version of 2026-08-02).
+
+The workflows in this pack (*.json), the tools in tools/
+and the Mumpitz Studio agent in ../agent are by Mickmumpitz. They don't contain model weights; the models are downloaded
+separately from the links in MODELS.md, each under its own license.
+
+The H3R nodes the workflows use (H3R Color, Look, Glow, 360, Kandinsky 6 any length) are not inside this pack: they are part of the node pack
+ComfyUI-Mickmumpitz-Nodes (our own code under MIT; ported parts keep their licences, see that pack's THIRD_PARTY_LICENSES and NOTICE files).

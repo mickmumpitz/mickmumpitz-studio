@@ -1,0 +1,587 @@
+{
+  "id": "h3r-post-1-0",
+  "revision": 0,
+  "last_node_id": 10,
+  "last_link_id": 12,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadVideo",
+      "pos": [
+        0,
+        100
+      ],
+      "size": [
+        360,
+        520
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "your_render.mp4",
+        "image"
+      ],
+      "title": "LOAD VIDEO",
+      "color": "#232",
+      "bgcolor": "#353"
+    },
+    {
+      "id": 2,
+      "type": "GetVideoComponents",
+      "pos": [
+        400,
+        100
+      ],
+      "size": [
+        260,
+        90
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            10
+          ]
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "links": [
+            3,
+            8,
+            11
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "GetVideoComponents",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 3,
+      "type": "H3RLookPhoneISP",
+      "pos": [
+        700,
+        100
+      ],
+      "size": [
+        340,
+        330
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 3,
+          "widget": {
+            "name": "fps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3RLookPhoneISP",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        1,
+        "fixed",
+        24.0,
+        "Phone | iPhone indoor-night",
+        0.6,
+        0.6,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0
+      ],
+      "title": "1 PHONE ISP (bypassed: phone look)"
+    },
+    {
+      "id": 4,
+      "type": "H3RColor",
+      "pos": [
+        1080,
+        100
+      ],
+      "size": [
+        340,
+        420
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3RColor",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        "Phone | iPhone warm",
+        0.6,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        ""
+      ],
+      "title": "2 COLOR"
+    },
+    {
+      "id": 5,
+      "type": "H3RGlowHalation",
+      "pos": [
+        1460,
+        100
+      ],
+      "size": [
+        340,
+        280
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3RGlowHalation",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        1,
+        "fixed",
+        "35mm",
+        0.6,
+        2.0,
+        0.35,
+        0.7,
+        false,
+        1.0
+      ],
+      "title": "3 HALATION"
+    },
+    {
+      "id": 6,
+      "type": "H3RGlowDiffusion",
+      "pos": [
+        1840,
+        100
+      ],
+      "size": [
+        340,
+        230
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3RGlowDiffusion",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        1,
+        "fixed",
+        "black_pro_mist",
+        "1/8",
+        0.8,
+        0.0,
+        1.0
+      ],
+      "title": "4 PRO-MIST"
+    },
+    {
+      "id": 7,
+      "type": "H3RLookGrain",
+      "pos": [
+        2220,
+        100
+      ],
+      "size": [
+        340,
+        230
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 7
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 8,
+          "widget": {
+            "name": "fps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "H3RLookGrain",
+        "cnr_id": "comfyui-mickmumpitz-nodes"
+      },
+      "widgets_values": [
+        1,
+        "fixed",
+        24.0,
+        0.015,
+        0.75,
+        0.4,
+        "print"
+      ],
+      "title": "5 GRAIN"
+    },
+    {
+      "id": 8,
+      "type": "CreateVideo",
+      "pos": [
+        2600,
+        100
+      ],
+      "size": [
+        260,
+        110
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 9
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 10
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 11,
+          "widget": {
+            "name": "fps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CreateVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        24.0
+      ]
+    },
+    {
+      "id": 9,
+      "type": "SaveVideo",
+      "pos": [
+        2900,
+        100
+      ],
+      "size": [
+        420,
+        520
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 12
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "RealH3/Post/H3R_post",
+        "auto",
+        "auto"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "MarkdownNote",
+      "pos": [
+        0,
+        680
+      ],
+      "size": [
+        900,
+        560
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "MarkdownNote",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "## H3R POST (grade, glow, grain, phone look)\n\nLoad any H3R render (or the 4K upscale) in **LOAD VIDEO**, press Run: `output/RealH3/Post/H3R_post_*.mp4`, same length, fps and sound.\n\nChain (top to bottom, every stage can be bypassed with **Ctrl+B**):\n1. **PHONE ISP** (bypassed): the iPhone camera chain (HDR tone, noise reduction, sensor noise, sharpening, glow). Switch it on for\n   the phone-video look and bypass GRAIN (a phone has sensor noise, not film grain).\n2. **COLOR**: preset grade, `Phone | iPhone warm` at strength 0.6. 16 presets; strength 0 = exact original.\n3. **HALATION**: 35 mm film halation, the warm fringe around bright edges (0.6).\n4. **PRO-MIST**: 1/8 Black Pro-Mist diffusion filter, the soft \"lens smudge\" glow on lights (0.8).\n5. **GRAIN**: fine print grain (0.015), new every frame.\n\nKeep it calm and flat-leaning: push strengths up in small steps. Post runs on the CPU, about 0.2-1 s per 1344x768 frame\n(longer at 4K). Needs the node pack **ComfyUI-Mickmumpitz-Nodes 1.7.3** or newer (install it with the ComfyUI Manager)."
+      ],
+      "title": "START HERE",
+      "color": "#222",
+      "bgcolor": "#000"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "VIDEO"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      2,
+      2,
+      3,
+      1,
+      "FLOAT"
+    ],
+    [
+      4,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      4,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ],
+    [
+      6,
+      5,
+      0,
+      6,
+      0,
+      "IMAGE"
+    ],
+    [
+      7,
+      6,
+      0,
+      7,
+      0,
+      "IMAGE"
+    ],
+    [
+      8,
+      2,
+      2,
+      7,
+      1,
+      "FLOAT"
+    ],
+    [
+      9,
+      7,
+      0,
+      8,
+      0,
+      "IMAGE"
+    ],
+    [
+      10,
+      2,
+      1,
+      8,
+      1,
+      "AUDIO"
+    ],
+    [
+      11,
+      2,
+      2,
+      8,
+      2,
+      "FLOAT"
+    ],
+    [
+      12,
+      8,
+      0,
+      9,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "POST (bypass a stage with Ctrl+B)",
+      "bounding": [
+        680,
+        40,
+        1900,
+        520
+      ],
+      "color": "#a1309b",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.6,
+      "offset": [
+        100,
+        100
+      ]
+    }
+  },
+  "version": 0.4
+}

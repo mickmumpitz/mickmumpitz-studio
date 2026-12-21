@@ -1,0 +1,71 @@
+{
+ "_about": [
+  "Third-party ComfyUI node packs the H3R workflows use, pinned to the commits our tested install runs (read from its git folders).",
+  "The installer (install_studio.py --install-node-packs, or on its own for a ComfyUI it just set up) fetches each missing pack as the GitHub archive of exactly that commit, unpacks it into custom_nodes/<folder>, and installs its requirements.txt into ComfyUI's own Python. It never replaces a folder that is already there.",
+  "pack = the name in workflow_requirements.json. only_if = 'nvidia_x64': tried only on an NVIDIA card with an x64 CPU (the RTX upscaler's wheel needs it); a failure there never blocks the rest.",
+  "license = read from the LICENSE file of the pinned commit in our tested install; shown to the user before the yes.",
+  "pip_skip = packages left out of a pack's requirements.txt (installed from a filtered copy, requirements_h3r.txt); marker_files = empty files written into the pack folder and custom_nodes (skip_download_model: the detector nodes never download YOLO models by themselves); license_note = shown with the licence."
+ ],
+ "packs": [
+  {
+   "pack": "ComfyUI-KJNodes",
+   "repo": "kijai/ComfyUI-KJNodes",
+   "commit": "3f20054214fec9f9234fd3841ae6f1e4287948f6",
+   "folder": "ComfyUI-KJNodes",
+   "license": "GPL-3.0"
+  },
+  {
+   "pack": "rgthree-comfy",
+   "repo": "rgthree/rgthree-comfy",
+   "commit": "35c9f1e186603ba312d3b15350e89aa50b860ee6",
+   "folder": "rgthree-comfy",
+   "license": "MIT"
+  },
+  {
+   "pack": "ComfyUI-Mickmumpitz-Nodes",
+   "repo": "mickmumpitz/ComfyUI-Mickmumpitz-Nodes",
+   "commit": "46d5f1d3fb38c43028bb778afef8ffbac30e8179",
+   "folder": "ComfyUI-Mickmumpitz-Nodes",
+   "license": "MIT",
+   "pip_skip": [
+    "ultralytics"
+   ],
+   "marker_files": [
+    "skip_download_model"
+   ],
+   "license_note": "ultralytics not installed (AGPL; no pack workflow needs it)",
+   "version": "1.7.3",
+   "needs_classes": [
+    "MickmumpitzKandinsky6SRVAELoader",
+    "MickmumpitzKandinsky6LatentUpscalerLoader",
+    "MickmumpitzKandinsky6VSR10Upscale",
+    "MickmumpitzDetailSplit",
+    "H3RKandinsky6AnyLength",
+    "H3RDetailSplit",
+    "H3RColor",
+    "H3RLookGrain",
+    "H3R360View"
+   ],
+   "new_requirements": "1.7.2 adds av, safetensors, einops, huggingface-hub, loguru, omegaconf, pydantic and pyyaml to its requirements; ComfyUI brings most of them already (av, safetensors, einops, pydantic, pyyaml; huggingface-hub comes with transformers), so pip usually adds only loguru and omegaconf (small)"
+  },
+  {
+   "pack": "Comfyui-MMH3-UltimateUpscale",
+   "repo": "bbaudio-2025/Comfyui-MMH3-UltimateUpscale",
+   "commit": "6db8fa5a4e4ca0718d2ea8d08002ea899fe27721",
+   "folder": "Comfyui-MMH3-UltimateUpscale",
+   "license": "MIT"
+  },
+  {
+   "pack": "RTX Video Super Resolution",
+   "repo": "Comfy-Org/Nvidia_RTX_Nodes_ComfyUI",
+   "commit": "892515e3eb9a4920a131a502a047e47adca9eb0d",
+   "folder": "comfyui_nvidia_rtx_nodes",
+   "only_if": "nvidia_x64",
+   "pip_extra": [
+    "--extra-index-url",
+    "https://pypi.nvidia.com"
+   ],
+   "license": "Apache-2.0 (the nvidia-vfx package has NVIDIA's own terms)"
+  }
+ ]
+}
