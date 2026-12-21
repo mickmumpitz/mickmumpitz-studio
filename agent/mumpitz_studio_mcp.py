@@ -373,7 +373,15 @@ def _note_time(kind, secs, clip_seconds=5.0, render=None):
 
 # with nothing measured yet, a default by the GPU's class, never the big desktop's 2.5 min on a small machine (it said "about 2
 # minutes" for min there). Seconds per 5 s draft (turbo) take; a final take is 2x.
-DRAFT_BY_CLASS = {"desktop": 150, "mid": 300, "unified": 660, "small": 660}
+# mid: measured whole wait 707 s for the first 5 s turbo shot (ComfyUI's part 553 s) on a 32 GB card that shares the card
+# with a 25 GB chat model (was 300).
+DRAFT_BY_CLASS = {"desktop": 150, "mid": 700, "unified": 660, "small": 660}
+# Seconds per character version by class, the whole wait: desktop = SECONDS_PER_SHEET * 4; mid: 1312 s measured on that card,
+# 336 s of it the first model load -> 980; unified / small not measured: cautious.
+SHEET_BY_CLASS = {"desktop": 160, "mid": 980, "unified": 980, "small": 980}
+# The first picture or video job after a start loads its models next to the chat model: 336 s measured on that 32 GB card.
+# Said as a range while nothing is measured on this computer yet.
+FIRST_LOAD_NOTE = "the first job after a start a few minutes more (the models load)"
 # final (20 steps) per turbo (8 steps), whole wait: measured, final 22.3 min vs turbo 9.5 min = 2.35 (steps 2.5x, the checks
 # and decode take the same time in both)
 FINAL_PER_DRAFT = 2.3
@@ -387,10 +395,10 @@ def _gpu_class():
     cls = (_profile() or {}).get("gpu_class") if callable(globals().get("_profile")) else None
     if not cls:
         try:
-            v = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], capture_output=True,
-                               text=True, timeout=20).stdout.strip().splitlines()[0].strip()
-            cls = ("unified" if not v.replace(".", "").isdigit() else "desktop" if float(v) >= 80 * 1024 else
-                   "mid" if float(v) >= 24 * 1024 else "small")
+            mm = _mem_now()
+            v = mm.get("vram_card", mm.get("vram_total"))      # the largest single card: a job runs on one
+            cls = ("unified" if mm.get("unified") else "small" if v is None else "desktop" if v >= 80 else
+                   "mid" if v >= 24 else "small")
         except Exception:  # noqa: BLE001
             cls = "small"
     _GPU_CLASS.append(cls)
@@ -414,7 +422,8 @@ def _secs_source(kind):
 
 def _secs(kind, clip_seconds=5.0):
     """Expected seconds for one clip of clip_seconds (kind draft / final) or one character version (kind sheet)."""
-    base = {"sheet": SECONDS_PER_SHEET * 4, "voice": 240}.get(kind, SECONDS_PER_CLIP.get(kind, 300))
+    base = {"sheet": SHEET_BY_CLASS.get(_gpu_class(), SECONDS_PER_SHEET * 4) if kind == "sheet" else 0,
+            "voice": 240}.get(kind) or SECONDS_PER_CLIP.get(kind, 300)
     if kind in SECONDS_PER_CLIP:
         # per quality (a test: a final shot was said 10 min from old render-only times and took 20.4 + checks = 22.3 min):
         # this quality's whole waits, else the other quality's scaled by FINAL_PER_DRAFT, else the class default scaled the same way
@@ -989,16 +998,15 @@ def _need_unload():
     if "unload_llm_during_render" in prof or prof.get("tier"):
         return bool(prof.get("unload_llm_during_render"))
     try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=20).stdout.strip().splitlines()
+        mm = _mem_now()
     except Exception:
         return True                                  # cannot tell: free the GPU to be safe
-    if not out:
-        return True
-    v = out[0].strip()
-    if not v.replace(".", "").isdigit():             # [N/A] = unified memory (DGX Spark / unified-memory systems)
+    if mm.get("unified"):                            # unified memory: the chat model and the render share it by design
         return False
-    return float(v) < 80 * 1024
+    card = mm.get("vram_card", mm.get("vram_total"))   # the largest single card (two 48 GB cards are not a 96 GB card)
+    if card is None:
+        return True
+    return card < 80
 
 
 def _reload_slow():
@@ -1433,6 +1441,16 @@ def _queue_and_wait_retried(api, timeout_s, base, hl, n0):
 
 
 def _queue_and_wait_once(api, timeout_s=2400, base=None, _retrying=False):
+    """_queue_and_wait_inner; the unified-memory watch of this job ends with it, also when the job fails, is refused or is
+    stopped (a finished job has ended it already in _after_job)."""
+    try:
+        return _queue_and_wait_inner(api, timeout_s, base, _retrying)
+    finally:
+        if not _retrying:
+            _uni_drop(base or globals()["BASE"])
+
+
+def _queue_and_wait_inner(api, timeout_s=2400, base=None, _retrying=False):
     BASE = base or globals()["BASE"]  # noqa: N806
     """Queue one API prompt, wait, return the history entry's output files [(filename, subfolder, type)]."""
     _wait_for_queue(BASE)
@@ -1443,6 +1461,9 @@ def _queue_and_wait_once(api, timeout_s=2400, base=None, _retrying=False):
             os.environ.setdefault(k, str(v))
     hl.fit_dit(BASE, api)               # the faster Blackwell DiT when the switch is on and the file is there
     if not _retrying:
+        _miss = _nodes_missing(BASE, _job_types(api))
+        if _miss:
+            raise NodesMissing(_nodes_answer(_miss, _model_kind(api) or "video"))
         _before_job(BASE, api)
     try:
         resp = json.loads(_http(BASE + "/prompt", {"prompt": api, "client_id": RUN_CLIENT_ID}))
@@ -1534,21 +1555,24 @@ def _model_kind(api):
     return frozenset(out) or None
 
 
-def _mem_now():
-    """Measured memory in GB: vram_free / vram_total (None without an NVIDIA GPU), unified, ram_avail."""
-    vf = vt = None
-    unified = False
+def _profile_unified():
+    """The setup's own finding (setup_profile.json "unified_memory"), or None."""
     try:
-        rows = subprocess.run(["nvidia-smi", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
-                              capture_output=True, text=True, timeout=20).stdout.strip().splitlines()
-        vals = [[x.strip() for x in r.split(",")] for r in rows if r.strip()]
-        if vals and not vals[0][1].replace(".", "").isdigit():
-            unified = True                           # [N/A]: unified memory, the GPU uses system RAM
-        elif vals:
-            vf = sum(float(a) for a, _b in vals) / 1024
-            vt = sum(float(b) for _a, b in vals) / 1024
-    except Exception:
-        pass
+        return json.load(open(_sysf("setup_profile.json"), encoding="utf-8")).get("unified_memory")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _mem_now():
+    """Measured memory in GB: vram_free / vram_total (a discrete GPU's own memory, all cards together; None without one or on
+    unified memory), vram_card (the largest single card),
+    unified + unified_how, gpu_free / gpu_total (the GPU's pool as nvidia-smi reports it, also on unified memory), ram_avail."""
+    try:
+        g = hf.gpu_memory(_profile_unified())
+    except Exception:  # noqa: BLE001
+        g = {"gpu_free": None, "gpu_total": None, "unified": False, "unified_how": "not readable"}
+    unified = bool(g["unified"])
+    vf, vt = (None, None) if unified else (g["gpu_free"], g["gpu_total"])
     ra = None
     try:
         import psutil
@@ -1558,7 +1582,9 @@ def _mem_now():
             ra = next(int(l.split()[1]) for l in open("/proc/meminfo") if l.startswith("MemAvailable")) / 2 ** 20
         except Exception:
             pass
-    return {"vram_free": vf, "vram_total": vt, "unified": unified, "ram_avail": ra}
+    return {"vram_free": vf, "vram_total": vt, "vram_card": None if unified else g.get("gpu_max_total", vt),
+            "unified": unified, "unified_how": g.get("unified_how"), "gpu_free": g.get("gpu_free"),
+            "gpu_total": g.get("gpu_total"), "ram_avail": ra}
 
 
 def _llm_state():
@@ -1652,7 +1678,10 @@ _GATE = {"unified": False}     # set by each memory check from the measured memo
 # Need = the measured rise above an idle ComfyUI, in GB: video turbo +14.7 -> 16; picture jobs: the image ComfyUI
 # held 41 GB after one job from ~3 GB idle -> 38; upscale and the rest: cautious (not measured as a rise).
 JOB_START_NEED_GB = {"video": 16, "image": 38, "upscale": 32, "image_upscale": 24, "other": 40}
-_ANYWAY = {"mode": None}   # the user's choice through status(render_anyway): "next" (the next job) or "session"
+# The user's one-time choice through status(render_anyway="next"): the NEXT job starts even when memory is short. It is used up
+# by that job (also when the job fit without it), lives in memory only (a restart clears it) and is never a standing setting.
+# (An agent once re-applied an earlier "render anyway" as a session setting after a restart, on its own.)
+_ANYWAY = {"mode": None, "granted": False}
 _PAUSE = {"mode": None}    # the user's choice through status(pause_chat_model): "next" (the next render) or "session"
 
 
@@ -1703,10 +1732,92 @@ def _note_mem_need(base, kind):
         pass
 
 
+def _unified_need(kind, pool):
+    """The largest of the last 5 rises of this pool ('commit' or 'gpu') measured for a job of this kind on this computer, or None."""
+    try:
+        v = ((json.load(open(_timings_path(), encoding="utf-8")).get("mem_need_unified") or {}).get(kind) or {}).get(pool) or []
+        return max(float(x) for x in v) if v else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+_UNI_START = {}            # server -> (commit free, GPU free) when a job of new models started on unified memory
+_UNI_LOW = {}              # server -> {"commit": lowest commit free, "gpu": lowest GPU free, "stop": Event} during that job
+# Unified memory before this computer has its own sample: an image job (create_character) measured on a unified-memory computer
+# took commit free from 35.9 to 16.3 GB at its lowest (19.6 GB); 22 GB keeps a margin. Other kinds keep JOB_START_NEED_GB.
+UNIFIED_FIRST_NEED_GB = {"image": float(os.environ.get("H3R_UNIFIED_IMAGE_NEED_GB", "22"))}
+UNIFIED_SAMPLE_S = 3
+
+
+def _uni_watch(base, start):
+    """Sample both pools every few seconds while a job runs on unified memory; the lowest values count, not the end ones."""
+    old = _UNI_LOW.pop(base, None)
+    if old:
+        old["stop"].set()
+    low = {"commit": start[0], "gpu": start[1], "stop": threading.Event()}
+    _UNI_LOW[base] = low
+
+    def run():
+        t_end = time.time() + 4 * 3600
+        while not low["stop"].wait(UNIFIED_SAMPLE_S) and time.time() < t_end:
+            try:
+                cf, gf = _commit_free_gb(), _mem_now().get("gpu_free")
+                if cf is not None and (low["commit"] is None or cf < low["commit"]):
+                    low["commit"] = cf
+                if gf is not None and (low["gpu"] is None or gf < low["gpu"]):
+                    low["gpu"] = gf
+            except Exception:  # noqa: BLE001
+                pass
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _uni_drop(base):
+    """End the watch of a job that did not finish (failed, refused, stopped): no sample is kept, the sampling thread stops."""
+    _UNI_START.pop(base, None)
+    low = _UNI_LOW.pop(base, None)
+    if low and low.get("stop"):
+        low["stop"].set()
+
+
+def _note_unified_rise(base, kind):
+    """After a job on unified memory: how much each pool dropped since its start (the models stay loaded), in GB."""
+    st = _UNI_START.pop(base, None)
+    low = _UNI_LOW.pop(base, None) or {}
+    if low.get("stop"):
+        low["stop"].set()
+    if not LIVE or not st:
+        return
+    cf, gf = _commit_free_gb(), _mem_now().get("gpu_free")
+    if low.get("commit") is not None and (cf is None or low["commit"] < cf):
+        cf = low["commit"]
+    if low.get("gpu") is not None and (gf is None or low["gpu"] < gf):
+        gf = low["gpu"]
+    rise = {"commit": None if cf is None or st[0] is None else round(st[0] - cf, 1),
+            "gpu": None if gf is None or st[1] is None else round(st[1] - gf, 1)}
+    try:
+        t = json.load(open(_timings_path(), encoding="utf-8")) if os.path.exists(_timings_path()) else {}
+        w = t.setdefault("mem_need_unified", {}).setdefault(kind, {})
+        for k, v in rise.items():
+            if v is not None and v > 0.5:
+                w[k] = (w.get(k) or [])[-4:] + [v]
+        json.dump(t, open(_timings_path(), "w", encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        pass
+
+
 def _discrete_room(kind, base, room, what, mem):
-    """(room, start_need, why) adjusted for a discrete GPU; unified / unknown: unchanged."""
+    """(room, start_need, why) adjusted for a discrete GPU; unified: the need measured on this computer when there is one;
+    unknown: unchanged."""
     need = JOB_START_NEED_GB.get(kind, JOB_START_NEED_GB["other"])
-    if mem.get("unified") or mem.get("vram_total") is None:
+    if mem.get("unified"):
+        mn = _unified_need(kind, "commit")
+        if mn:
+            return room, mn, f"unified memory: need measured on this computer {mn:.0f} GB"
+        if kind in UNIFIED_FIRST_NEED_GB:
+            return room, UNIFIED_FIRST_NEED_GB[kind], (f"unified memory, no sample on this computer yet: "
+                                                        f"{UNIFIED_FIRST_NEED_GB[kind]:.0f} GB measured on a unified-memory computer")
+        return room, need, None
+    if mem.get("vram_total") is None:
         return room, need, None
     why = []
     mn = _mem_need_measured(kind)
@@ -1734,6 +1845,89 @@ class MemoryFloorError(Exception):
     """Not a RuntimeError: memory_retry must not wait and retry it."""
 
 
+class NodesMissing(Exception):
+    """This ComfyUI lacks node types the job needs: not sent (it would come back as HTTP 400 missing_node_type). .answer is the
+    plain tool answer. Not a RuntimeError: memory_retry must not retry it."""
+    def __init__(self, answer):
+        super().__init__(answer.get("error", "node types missing"))
+        self.answer = answer
+
+
+_OI_TYPES = {}       # server -> the node types its /object_info listed (read once; a type not listed reads it again)
+_JOB_WORDS = {"video": "video renders (turbo and final)", "image": "picture jobs", "voice": "voice jobs", "post": "the look finish"}
+
+
+def _nodes_missing(base, types):
+    """Node types of a job that this ComfyUI does not have. [] when /object_info cannot be read (ComfyUI's own answer decides)."""
+    want = {t for t in types if t}
+    have = _OI_TYPES.get(base)
+    if have is None or not want <= have:
+        try:
+            have = set(json.loads(_http(base + "/object_info", timeout=120)))
+        except Exception:  # noqa: BLE001
+            return []
+        _OI_TYPES[base] = have
+    return sorted(want - have)
+
+
+def _nodes_answer(missing, job="video"):
+    """The plain blocker for missing node types: which node pack brings them, what does not work without it, what to do."""
+    try:
+        req = json.load(open(os.path.join(HERE, "setup", "workflow_requirements.json"), encoding="utf-8"))["packs"]
+    except (OSError, ValueError, KeyError):
+        req = {}
+    # one pack can stand in the list several times, by feature ("... (looks)", "... (360)", "... (upscale)"): its name once
+    packs = sorted({re.sub(r" \([^)]*\)$", "", pk) for pk, p in req.items() for c in missing if c in (p.get("node_classes") or [])})
+    words = _JOB_WORDS.get(job, "these jobs")
+    which = (" and ".join(packs) if packs else "a node pack")
+    return {"ok": False, "not_started": True, "blocker": True, "missing_nodes": missing, "node_packs": packs,
+            "error": f"this ComfyUI lacks the node type(s) {', '.join(missing)}" + (f" from {which}" if packs else "")
+                     + f", so {words} can't work. Nothing was sent.",
+            "tell_user": (f"I did not start it: {which} is not installed in ComfyUI, and {words} won't work without it. "
+                          "The setup agent can install it after your yes (install_node_packs); then ComfyUI needs a restart."),
+            "next": "the setup agent: doctor, then install_node_packs after the user's yes"}
+
+
+def _job_types(api):
+    return [v.get("class_type") for v in (api or {}).values() if isinstance(v, dict)]
+
+
+def _anyway_log(event, job=None):
+    """One line per render-anyway event in <films>/_studio/render_anyway.log (time, what, the job)."""
+    try:
+        p = _sysf("render_anyway.log")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": _now(), "render_anyway": event, **({"job": job} if job else {})}) + "\n")
+    except OSError:
+        pass
+
+
+def _anyway_use(job, why):
+    """True when the user's one-time render anyway lets this job start (said in the answer and logged); the choice is used up."""
+    if _ANYWAY.get("granted"):
+        return True                      # the same job, checked again (the shot check, then the job's own check)
+    if _ANYWAY["mode"] != "next":
+        return False
+    _ANYWAY.update(mode=None, granted=True)
+    _anyway_log("used", f"{job}: {why}")
+    _MEM_LOG.append({"time": _now(), "server": None, "freed": False, "llm_unloaded": False,
+                     "why": f"{job}: {why}: started on the user's one-time render anyway"})
+    del _MEM_LOG[:-20]
+    note = (f"Started on your one-time render anyway ({why}); it can freeze the computer. The next job is checked again: "
+            "it needs your own new choice.")
+    if note not in _MEM_NOTES:
+        _MEM_NOTES.append(note)
+    return True
+
+
+def _anyway_done(kind=None):
+    """After a job's memory check: a render anyway it did not need is gone too (it belonged to that one job)."""
+    if _ANYWAY["mode"]:
+        _anyway_log("expired unused (the job fit)", f"a {kind} job" if kind else None)
+    _ANYWAY.update(mode=None, granted=False)
+
+
 def _floor(room, need, kind, what, cm):
     if MEM_FLOOR_GB > 0 and room is not None and room < MEM_FLOOR_GB:
         held = (" The chat model stays loaded" + (f" ({cm['size']:.0f} GB)" if cm and cm.get("size") else "") + "."
@@ -1759,13 +1953,8 @@ def _mem_stop(kind, room, what, cm, pausable, need=None):
         return None
     left = room - need
     if _GATE["unified"] and (UNIFIED_FLOOR_GB <= 0 or left >= UNIFIED_FLOOR_GB):
-        return _unified_go(kind, room, what, need)
-    if _ANYWAY["mode"]:
-        if _ANYWAY["mode"] == "next":
-            _ANYWAY["mode"] = None
-        _MEM_LOG.append({"time": _now(), "server": None, "freed": False, "llm_unloaded": False,
-                         "why": f"{what} {room:.1f} GB < {need + JOB_HEADROOM_GB:.0f} GB for a {kind} job: started anyway (user's choice)"})
-        del _MEM_LOG[:-20]
+        return _unified_go(kind, room, what, need, cm)
+    if _anyway_use(f"a {kind} job", f"{what} {room:.1f} GB free, {need + JOB_HEADROOM_GB:.0f} GB wanted"):
         return None
     held = ""
     if cm and cm.get("loaded"):
@@ -1791,12 +1980,14 @@ def _mem_stop(kind, room, what, cm, pausable, need=None):
             "and stop other work on it (status render_anyway='next' only on the user's own choice).")
 
 
-def _unified_go(kind, room, what, need):
+def _unified_go(kind, room, what, need, cm=None):
     """Unified memory with room above the floor after the job: it starts, and the user gets one heads-up line with the numbers."""
     left = room - need
+    sz = (cm or {}).get("size") or _LLM_SIZE.get("gb")
     line = (f"Heads-up: memory is tight for this {kind} job: {room:.0f} GB free ({what}), the job takes about {need:.0f} GB, "
-            f"so about {max(left, 0):.0f} GB stay free. The chat model and the render share this memory; the render may take "
-            "longer, and answers may be slower while it runs.")
+            f"so about {max(left, 0):.0f} GB stay free. The chat model" + (f" (~{float(sz):.0f} GB)" if sz else "")
+            + " and the render share this memory; the render may take longer, and answers may be slower while it runs. "
+            "A smaller context window for the chat model in the agent's settings frees the most memory.")
     if line not in _MEM_NOTES:
         _MEM_NOTES.append(line)
     _MEM_LOG.append({"time": _now(), "server": None, "freed": False, "llm_unloaded": False,
@@ -1812,12 +2003,7 @@ def _guard_failed(what, e):
     """(An error inside the memory refusal once turned the refusal into a START): an error while deciding whether a
     job may start is logged and gives a refusal text. Returns None when the user chose render anyway (that choice is used up)."""
     why = f"{type(e).__name__}: {str(e)[:100]}".strip()
-    if _ANYWAY["mode"]:
-        if _ANYWAY["mode"] == "next":
-            _ANYWAY["mode"] = None
-        _MEM_LOG.append({"time": _now(), "server": None, "freed": False, "llm_unloaded": False,
-                         "why": f"the {what} failed ({why}): started anyway (user's choice)"})
-        del _MEM_LOG[:-20]
+    if _anyway_use("a job", f"the {what} failed ({why})"):
         return None
     _MEM_LOG.append({"time": _now(), "server": None, "freed": False, "llm_unloaded": False,
                      "why": f"the {what} failed ({why}): not started"})
@@ -1868,6 +2054,15 @@ def _job_kind(api):
 
 
 def _llm_room(kind, base=None, api=None):
+    """_llm_room_inner, then the user's one-time render anyway is gone (used by this job, or not needed by it)."""
+    try:
+        return _llm_room_inner(kind, base, api)
+    finally:
+        if LIVE:
+            _anyway_done(kind)
+
+
+def _llm_room_inner(kind, base=None, api=None):
     """Free the agent's chat model before a job when the job would not fit next to it. Returns the reason string or None.
     A memory value that cannot be read (None) keeps the model loaded and lets the job go on; an ERROR while deciding refuses.
     When the job cannot fit even after what can be
@@ -1882,6 +2077,23 @@ def _llm_room(kind, base=None, api=None):
         _mem = _mem_now()
         _GATE["unified"] = bool(_mem.get("unified"))
         room, what = (cf, "Windows commit") if cf is not None else (_mem.get("ram_avail"), "available RAM")
+        if _GATE["unified"] and base is not None:
+            _UNI_START[base] = (room, _mem.get("gpu_free"))
+            # Two pools on a split unified machine (the GPU's share and the system's commit): each keeps its own floor. The GPU
+            # pool's need counts once measured on this computer; before that, only its floor.
+            gneed, gfree = _unified_need(kind, "gpu"), _mem.get("gpu_free")
+            if gfree is not None and UNIFIED_FLOOR_GB > 0 and MEM_FLOOR_GB > 0 and gfree - (gneed or 0) < UNIFIED_FLOOR_GB:
+                if gneed:
+                    _stop = _mem_stop(kind, gfree, "GPU memory", _chat_model(), False, gneed)
+                elif _anyway_use(f"a {kind} job", f"the GPU's share {gfree:.1f} GB free"):
+                    _stop = None
+                else:
+                    _stop = (f"Not starting this {kind} job: the GPU reports {gfree:.1f} GB of its own share of the memory free, below "
+                             f"the safety floor of {UNIFIED_FLOOR_GB:.0f} GB (H3R_UNIFIED_FLOOR_GB sets the floor). Recommend to the "
+                             "user: wait a few minutes and try again, or close other programs that use the graphics card. Mention "
+                             "render anyway only as the last choice, never as your advice.")
+                if _stop:
+                    raise MemoryFloorError(_stop)
         _sneed = None
         if room is not None:
             room, _sneed, _dwhy = _discrete_room(kind, base, room, what, _mem)     # discrete GPU
@@ -1961,6 +2173,8 @@ def _before_job(base, api):
     if kind and _LAST_MODELS.get(base) not in (None, kind):
         _free(base)          # the first image job after a video session hung while loading (both model sets staged)
     _llm_room(_job_kind(api), base, api)
+    if LIVE and base in _UNI_START:          # the job goes ahead on unified memory: watch both pools while it runs
+        _uni_watch(base, _UNI_START[base])
     return kind
 
 
@@ -2006,10 +2220,17 @@ def _llm_comeback(base, api=None):
         need = size + JOB_HEADROOM_GB
         cf = _commit_free_gb()
         room, what = (cf, "Windows commit") if cf is not None else (_mem_now().get("ram_avail"), "available RAM")
+        try:
+            mm = _mem_now()
+            vf = None if mm.get("unified") else mm.get("vram_free")
+        except Exception:  # noqa: BLE001
+            vf = None
+        if not loaded and size and vf is not None and vf < size + 1.0 and (room is None or room >= need):
+            room, need, what = vf, size + 1.0, "free graphics memory"
         if room is None or room >= need:
             return None
         why = (f"{what} {room:.1f} GB < {JOB_HEADROOM_GB:g} GB headroom for the loaded chat model" if loaded else
-               f"{what} {room:.1f} GB < chat model {size:.0f} GB + {JOB_HEADROOM_GB:g} GB headroom")
+               f"{what} {room:.1f} GB < chat model {size:.0f} GB + {need - size:g} GB headroom")
         empty = _queue_empty(base)
         if empty is None:
             return None
@@ -2484,6 +2705,7 @@ def _after_job(base, api):
     try:                                             # what a job of this kind holds on this computer, measured
         _JOB_KIND_AT[base] = _job_kind(api)
         _note_mem_need(base, _JOB_KIND_AT[base])
+        _note_unified_rise(base, _JOB_KIND_AT[base])
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -3750,6 +3972,9 @@ ANY_MOVE_RE = (r"\b(push(?:es|ed|ing)?|pull(?:s|ed|ing)? (?:out|back|away)|dolly
                r"drift(?:s|ed|ing)?|travel(?:s|ed|led|ing|ling)?|mov(?:e|es|ed|ing)|handheld|hand-held|steadicam|whip(?:s|ped|ping)?)\b")
 CAM_MOVE_RE = ANY_MOVE_RE
 CAM_PUSH_MAX, CAM_PULL_MIN = 1.45, 0.6
+# (A test: a static medium close-up grew 1.35x on the whole frame, little background visible: said "ok", the clip visibly
+# pushed in): an uncertain measurement says "possible push-in" from here; it never re-rolls by itself, the user hears it.
+CAM_PUSH_MAYBE, CAM_PULL_MAYBE = 1.25, 0.8
 # (A test, "Static shot": the first frame wide, the last an extreme close-up of the face, yet the
 # chained ORB scale said 1.07: fog / water give few points, and failed or large steps are skipped). Second measure: the biggest
 # face's height, start vs end. Static shot, nobody moving toward the camera, face >= FACE_PUSH_MAX x taller (or no face at the
@@ -3930,6 +4155,35 @@ def _framing_creep(clip, step=12):
     return {"scale": round(s1 / s0, 2), "low_first": low[0], "low_last": low[-1]}
 
 
+# (A test: "natural ambience of the place", the take's sound measured mean -45 dB / peak -33 dB, nothing checked it; the
+# shot's _audio.flac was read as the sound, but it is the pinned input track: silence on purpose in a shot without a line.)
+# A take whose sound peaks below SOUND_EMPTY_DB is said as almost silent: a note for the user, never a re-roll.
+SOUND_EMPTY_DB = -50.0
+
+
+def _sound_level(clip):
+    """The take's own sound: {verdict ok | quiet | no data, mean_db, max_db, note}. Never raises."""
+    try:
+        if not FFMPEG:
+            return {"verdict": "no data", "why": "no ffmpeg"}
+        r = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", clip, "-vn", "-af", "volumedetect", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=120, errors="replace")
+        mean = re.search(r"mean_volume:\s*(-?[\d.]+|-inf) dB", r.stderr or "")
+        peak = re.search(r"max_volume:\s*(-?[\d.]+|-inf) dB", r.stderr or "")
+        if not peak:
+            return {"verdict": "quiet", "why": "", "note": "the take has no sound track", "mean_db": None, "max_db": None}
+        f = lambda m_: -120.0 if m_ is None or m_.group(1) == "-inf" else float(m_.group(1))     # noqa: E731
+        out = {"verdict": "ok", "why": "", "mean_db": round(f(mean), 1), "max_db": round(f(peak), 1),
+               "pinned_track": "the shot's _audio.flac is the pinned input track (the line, else silence on purpose)"}
+        if out["max_db"] < SOUND_EMPTY_DB:
+            out["verdict"] = "quiet"
+            out["note"] = (f"the take is almost silent (its loudest moment is {out['max_db']:g} dB): the ambience asked for may be "
+                           "missing; a new take or sound in the edit")
+        return out
+    except Exception as e:  # noqa: BLE001
+        return {"verdict": "no data", "why": f"{type(e).__name__}: {e}"}
+
+
 def _camera_move_check(shot, clip):
     """A static shot whose picture grows (push-in) or shrinks (pull-out) a lot: re-roll."""
     cam = str(shot.get("camera") or "")
@@ -3986,10 +4240,13 @@ def _camera_move_check(shot, clip):
     zw = zb["whole"][0]
     # (A test: a real move-in on a close shot: background points on 12 of 35 steps, mixed 1.19x, whole frame 1.97x):
     # an uncertain measurement leans to a move when either number is out of range; it still never re-rolls by itself.
-    if unsure and (z >= CAM_PUSH_MAX or z <= CAM_PULL_MIN or zw >= CAM_PUSH_MAX or zw <= CAM_PULL_MIN):
-        moved_in = z >= CAM_PUSH_MAX or (not z <= CAM_PULL_MIN and zw >= CAM_PUSH_MAX)
+    if unsure and (z >= CAM_PUSH_MAYBE or z <= CAM_PULL_MAYBE or zw >= CAM_PUSH_MAYBE or zw <= CAM_PULL_MAYBE):
+        moved_in = z >= CAM_PUSH_MAYBE or (not z <= CAM_PULL_MAYBE and zw >= CAM_PUSH_MAYBE)
+        big = max(z, zw) if moved_in else min(z, zw)
         return {"verdict": "unsure", "why": "", "scale": round(z, 2), **meas,
-                "maybe": f"the camera may have {'moved in' if moved_in else 'pulled back'}; little background was visible to check it"}
+                "maybe": (f"the camera may have {'moved in' if moved_in else 'pulled back'} (possible "
+                          f"{'push-in' if moved_in else 'pull-back'}: the picture {'grows' if moved_in else 'shrinks'} to {big:.2f}x "
+                          "although the shot is static); little background was visible to check it")}
     if z >= CAM_PUSH_MAX:
         return {"verdict": "reroll", "why": f"the camera pushes in although the shot is static (the picture grows {z:.1f}x)",
                 "scale": round(z, 2), **meas}
@@ -4674,6 +4931,8 @@ def _fit_graph(api, m, quality, available):
             _bypass(api, nid)
     if available is None:
         return api, notes, None
+    # the SILVER + DMAD chain only counts when its switch is on: with it off (the default) its missing LoRAs leave quietly
+    silver_on = any(title(k).startswith("SILVER + DMAD?") and api[k]["inputs"].get("value") for k in api)
     for nid in list(api):
         if nid not in api:
             continue
@@ -4692,6 +4951,9 @@ def _fit_graph(api, m, quality, available):
             return api, notes, (f"the model file {fname} is missing on the ComfyUI server{_manifest_hint(fname)}. H3 cannot render without "
                                 f"it; nothing was queued.")
         t = title(nid)
+        if not silver_on and t.startswith(("SILVER", "DMAD", "REALISM LoRA for SILVER")):
+            _bypass(api, nid)
+            continue
         if t.startswith("TURBO LoRA"):
             tid = next((k for k in api if title(k).startswith("TURBO?")), None)
             if tid and api[tid]["inputs"].get("value"):
@@ -5818,11 +6080,42 @@ def _agent_vision_dir():
     return None
 
 
+def _take_measured(movie, shot, clip):
+    """What the studio measured on this take that pictures alone can miss: the camera on a static shot and the sound.
+    Plain lines; [] when nothing is noteworthy or the take is not found. Never raises."""
+    try:
+        if not movie:
+            return []
+        m = _load(movie)
+        base = os.path.basename(str(clip or ""))
+        for s in m["shots"]:
+            if shot and s["id"].lower() != str(shot).lower():
+                continue
+            t = next((x for x in reversed(s.get("takes") or []) if os.path.basename(str(x.get("clip") or "")) == base), None)
+            if not t:
+                continue
+            out = []
+            cm = t.get("camera_move") or {}
+            if cm.get("maybe") or cm.get("verdict") == "reroll":
+                out.append("camera: " + (cm.get("maybe") or cm.get("why")))
+            elif cm.get("uncertain") and cm.get("scale"):
+                out.append(f"camera: the picture grows {cm['scale']:g}x on a static shot ({cm['uncertain']})")
+            sd = t.get("sound") or {}
+            if sd.get("note"):
+                out.append("sound: " + sd["note"])
+            return out
+    except Exception:  # noqa: BLE001
+        pass
+    return []
+
+
 def clip_frames(movie=None, shot=None, path=None, n=4):
     """A few frames of a clip as pictures, so the agent (or the user) can look at it: n frames spread over the clip plus one
     contact sheet, written next to the clip as <clip>_f1_preview.jpg ... and <clip>_frames_preview.jpg with the studio's own ffmpeg.
     A copy also goes where the agent's picture viewer reads, when that folder exists."""
     n = max(1, min(int(n or 4), 8))
+    if path and movie and not shot and not re.search(r"[\\/]|\.\w{2,4}$", str(path)):     # clip="S01": a shot id
+        path, shot = None, str(path)
     if path:
         clip = os.path.abspath(str(path))
     elif movie and shot:
@@ -5871,7 +6164,10 @@ def clip_frames(movie=None, shot=None, path=None, n=4):
         cs.save(sheet, quality=85)
     except Exception:  # noqa: BLE001
         sheet = None
+    meas = _take_measured(movie, shot, clip)
     out = {"ok": True, "clip": clip, "seconds": round(dur, 2), "frames": [f["file"] for f in frames], "sheet": sheet,
+           **({"measured": meas, "measured_note": ("The studio measured this take (measured): name each of these in your look "
+               "check too, with its words; a few pictures can miss a slow camera move or a quiet sound.")} if meas else {}),
            "show_user": sheet or frames[0]["file"],
            "next": "Look at the pictures yourself (your picture tool) with open questions (where is each person and object, which way do they move, what does the camera do), then compare with the shot plan yourself."}
     vd = _agent_vision_dir()
@@ -7752,6 +8048,15 @@ def _memory_status():
             mem["chat_model_line"] = (f"Chat model: {cm['server']}" + (f", ~{sz:.0f} GB" if sz else "")
                                       + (f", window {win:,}" if win else "")
                                       + ("" if cm["can_unload"] else " (can't be paused by the studio)"))
+    try:
+        mm = _mem_now()
+        mem["unified"] = f"yes ({mm.get('unified_how')})" if mm.get("unified") else "no"
+        if mm.get("unified") and mm.get("gpu_free") is not None:
+            mem["gpu_pool"] = f"{mm['gpu_free']:.1f} of {mm['gpu_total']:.1f} GB free (as the GPU reports it)"
+        if mm.get("unified"):
+            mem["measured_need_unified"] = {k: {p: _unified_need(k, p) for p in ("commit", "gpu")} for k in ("image", "video")}
+    except Exception as e:  # noqa: BLE001
+        mem["unified"] = f"not readable ({type(e).__name__})"
     mem["render_anyway"] = _ANYWAY["mode"]
     return mem
 
@@ -7759,20 +8064,27 @@ def _memory_status():
 def status(movie=None, pause_chat_model=None, render_anyway=None):
     """What exists and what is possible right now. pause_chat_model: the user's choice when memory is tight: 'next' (pause the
     chat model before the next render, also with H3R_UNLOAD_LLM=never), 'session' (whenever a render would not fit), 'off'.
-    render_anyway: only on the user's own words after a 'not starting' message: 'next' (the next job starts even though
-    memory is short; it can freeze the computer), 'session', 'off'."""
+    render_anyway: only on the user's own words, in this conversation, after a 'not starting' message: 'next' (the next job
+    starts even though memory is short; it can freeze the computer; used up by that one job) or 'off'. There is no standing
+    render anyway: an earlier one never carries over."""
+    _anyway_said = None
     if render_anyway is not None:
         ch = str(render_anyway).strip().lower()
-        if ch not in ("next", "session", "off"):
-            raise ValueError("render_anyway: 'next', 'session' or 'off'")
-        _ANYWAY["mode"] = None if ch == "off" else ch
+        if ch not in ("next", "off", "session"):
+            raise ValueError("render_anyway: 'next' or 'off'")
+        if ch == "session":
+            ch = "next"
+            _anyway_said = ("There is no standing render anyway: this covers the next job only. Ask the user again for any "
+                            "later job; an earlier yes never carries over.")
+        _ANYWAY.update(mode=None if ch == "off" else ch, granted=False)
+        _anyway_log("set: " + ch + (" (asked as 'session', set as 'next')" if _anyway_said else ""))
     if pause_chat_model is not None:
         ch = str(pause_chat_model).strip().lower()
         if ch not in ("next", "session", "off"):
             raise ValueError("pause_chat_model: 'next', 'session' or 'off'")
         _PAUSE["mode"] = None if ch == "off" else ch
     movies = sorted(_movie_folders())
-    out = {"mode": "LIVE" if LIVE else "DRY RUN (no GPU; stand-in images and clips from earlier tests)",
+    out = {**({"render_anyway_note": _anyway_said} if _anyway_said else {}), "mode": "LIVE" if LIVE else "DRY RUN (no GPU; stand-in images and clips from earlier tests)",
            "version": f"Mumpitz Studio {STUDIO_RELEASE} ({STUDIO_DATE})",
            "movies": movies, "render_server": None, "gpu": None,
            "setup_profile": _profile() or "none (defaults for a 32 GB+ card; run the Mumpitz Setup agent on smaller machines)"}
@@ -8535,7 +8847,8 @@ def add_shot(movie, scene, characters, summary, camera, action, place, sound="",
     # what the compact skill makes the agent follow.
     out["say_before_render"] = (f"Rendering this shot takes about {_minutes_words(out['estimate_minutes'])} on this computer."
                                 if _secs_source(quality) != "default" else
-                                f"First shot on this computer: roughly {_minutes_words(out['estimate_minutes'])}; I'll know better after it.")
+                                f"First shot on this computer: roughly {_minutes_words(out['estimate_minutes'])}, and "
+                                f"{FIRST_LOAD_NOTE}; I'll know better after it.")
     if not _sysf_exists_flag("told_how_to_stop"):      # once per install
         out["say_before_render"] += " To stop a render right away, press Cancel in ComfyUI (or tell me)."
     out["tell_user"] = (str(out.get("tell_user") or "") + " " + out["say_before_render"]).strip()
@@ -9835,6 +10148,14 @@ def _render_shot_once(movie, shot, seed=101, versions=1):
     block = _gpu_or_error()
     if block:
         return block
+    if LIVE:                                     # the node types the video needs, before anything is sent
+        try:
+            _vt = json.load(open(os.path.join(TPL, "video_1char_api.json"), encoding="utf-8"))
+            _miss = _nodes_missing(BASE, _job_types(_vt))
+        except (OSError, ValueError):
+            _miss = []
+        if _miss:
+            return dict(_nodes_answer(_miss, "video"), shot=s["id"])
     if LIVE:                                     # a video that cannot fit does not start
         try:
             cf = _commit_free_gb()
@@ -9928,6 +10249,7 @@ def _render_shot_once(movie, shot, seed=101, versions=1):
                                    else {"verdict": "no data", "why": "dry run"})
                 take["cuts"] = _cut_check(clip) if LIVE else {"verdict": "no data", "why": "dry run"}
                 take["camera_move"] = _camera_move_check(s, clip) if LIVE else {"verdict": "no data", "why": "dry run"}
+                take["sound"] = _sound_level(clip) if LIVE else {"verdict": "no data", "why": "dry run"}
                 soft = [x["why"] for x in (take["leak"], take["speech"], take["people"], take["faces"], take["staging"], take["cuts"],
                                            take["camera_move"]) if x.get("verdict") == "reroll"]
                 if not soft and LIVE and m.get("look") != "stylized" and sum(1 for x in tries if (x.get("vision") or {}).get(
@@ -9987,6 +10309,7 @@ def _render_shot_once(movie, shot, seed=101, versions=1):
             os.remove(lock)
         except OSError:
             pass
+        _ANYWAY["granted"] = False           # a render anyway never reaches past this shot
         if LIVE:
             _book("END", f"{movie}: shot {s['id']}")
             # a test: Hermes had 65k context after renders and 497k after a ComfyUI restart. The LLM left for the render
@@ -10382,7 +10705,7 @@ def _bg_worker(movie, todo, seed):
         try:
             r = render_shot(movie, sid, seed)
         except Exception as e:  # noqa: BLE001
-            r = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            r = _error_answer("render_scene (background)", {"movie": movie, "shot": sid}, e)
         finally:
             _BG_LOCAL.shot = None
         _BG["todo"] = [x for x in _BG["todo"] if x != sid]
@@ -10530,7 +10853,7 @@ def _upfolder_worker(src_dir, files, out_dir, scale):
                     shutil.copy2(got, dst)
                     r["out"] = dst
         except Exception as e:  # noqa: BLE001
-            r = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            r = _error_answer("upscale (background)", {"file": f}, e)
         _BG["todo"] = [x for x in _BG["todo"] if x != os.path.basename(f)]
         line = (f"{os.path.basename(f)}: done" if r.get("ok") and r.get("out") else
                 f"{os.path.basename(f)}: not done ({str(r.get('error'))[:140]})")
@@ -12730,10 +13053,17 @@ def test_shot(quality="turbo", seconds=3):
                  sound="quiet morning birdsong, a light breeze.", seconds=seconds, quality=q, coverage="single", size="MS")
     if not a.get("ok"):
         return a
+    t0 = time.time()
     r = render_shot(TEST_MOVIE, a["shot"])
-    r["test_shot"] = {"movie": TEST_MOVIE, "shot": a["shot"], "quality": QUALITY_PLAIN.get(q, q), "seconds": seconds}
+    mins = round((time.time() - t0) / 60, 1)                     # measured here, the whole call (render + checks)
+    su = r.get("show_user") or []
+    clip = next((f for f in (su if isinstance(su, list) else [su]) if str(f).lower().endswith((".mp4", ".mov", ".webm"))),
+                r.get("clip") or r.get("file"))
+    r["test_shot"] = {"movie": TEST_MOVIE, "shot": a["shot"], "quality": QUALITY_PLAIN.get(q, q), "seconds": seconds,
+                      "minutes": mins, "file": clip}
     if r.get("ok") and not r.get("tell_user"):
-        r["tell_user"] = f"Here is the test shot: Lena, {seconds:g} s, {QUALITY_PLAIN.get(q, q)}. Everything from character to video works."
+        r["tell_user"] = (f"Here is the test shot: Lena, {seconds:g} s, {QUALITY_PLAIN.get(q, q)}, made in {mins:g} min. Everything "
+                          "from character to video works.")
     return r
 
 
@@ -14562,9 +14892,9 @@ def location_view_tool(movie, scene, shot=None, yaw=None, lens_mm=None):
 
 
 TOOLS = {
-    "status": (status, "Show the mode (dry / live), the render server, the GPU, memory (free, the chat model, the pause setting) and, with movie, its characters, shots, counts and next (the next unfinished step). Call this first. pause_chat_model / render_anyway: only the user's own answer to a memory note (next / session / off).",
+    "status": (status, "Show the mode (dry / live), the render server, the GPU, memory (free, the chat model, the pause setting) and, with movie, its characters, shots, counts and next (the next unfinished step). Call this first. pause_chat_model / render_anyway: only the user's own answer to a memory note in this conversation; render_anyway covers the next job only (an earlier one never carries over).",
                S(movie=o(STR), pause_chat_model=o({"type": "string", "enum": ["next", "session", "off"]}),
-                 render_anyway=o({"type": "string", "enum": ["next", "session", "off"]}))),
+                 render_anyway=o({"type": "string", "enum": ["next", "off"]}))),
     "new_movie": (new_movie, "Start a movie: title, one-line story, look (preset 'live-action film', 'handheld documentary', 'phone video', "
                              "'night cinema', or your own positive description; from what the user describes, never from the title), aspect (16:9 tested). quality: leave it out (the turbo "
                              "version comes first, final is offered after); 'final' only when the user asked for final quality in "
@@ -15077,6 +15407,7 @@ ARG_ALIASES = {
     "title": ("movie", "movie_title", "film", "name"),
     "logline": ("story", "premise", "summary", "description"),
     "shot": ("shot_id", "id"),
+    "path": ("clip", "clip_path", "video_path"),
 }
 
 
@@ -15163,6 +15494,11 @@ ENUM_SYNONYMS = {
     "framing": {"closeup": "close", "cu": "close", "mediumcloseup": "medium close", "mcu": "medium close", "ms": "medium",
                 "mediumshot": "medium", "ws": "wide", "wideshot": "wide", "fullbody": "full", "fullshot": "full"},
     "view": {"reverseangle": "reverse", "back": "reverse", "frontal": "front"},
+    "look": {"liveactionfilm": "realistic", "liveaction": "realistic", "photoreal": "realistic", "photorealistic": "realistic",
+             "real": "realistic", "realism": "realistic", "film": "realistic", "cinematic": "realistic", "natural": "realistic",
+             "documentary": "realistic", "stylised": "stylized", "anime": "stylized", "cartoon": "stylized", "animated": "stylized",
+             "animation": "stylized", "painterly": "stylized", "claymation": "stylized", "comic": "stylized",
+             "illustrated": "stylized"},
 }
 
 
@@ -15331,7 +15667,10 @@ def _check_args(name, args):
         return f"{name}: unknown argument(s) {bad}. Allowed: {sorted(props)}. {_example_call(name)}"
     miss = [k for k in req if args.get(k) in (None, "")]
     if miss:
-        return f"{name}: missing required argument(s) {miss}. {_example_call(name)}"
+        # (A test: create_character without a name; the agent then named her after this example): a name is never copied
+        hint = (" name = the name the user gave; if they left it to you, choose a fitting first name yourself (never the "
+                "example's) and tell the user." if "name" in miss and name in ("create_character", "add_character_version") else "")
+        return f"{name}: missing required argument(s) {miss}.{hint} {_example_call(name)}"
     for k, v in args.items():
         en = props[k].get("enum")
         if en and v not in en and not (v in (None, "") and k not in req):
@@ -15430,8 +15769,9 @@ def _time_note(k):
         if k in ("render_shot", "render_scene"):
             if _secs_source(_default_quality()) == "default":
                 return (f" Nothing has been rendered on this computer yet: the first 5 s shot takes roughly "
-                        f"{_minutes_words(_secs(_default_quality()) / 60)} ({QUALITY_PLAIN[_default_quality()].split(' (')[0]}); say "
-                        "'first shot: roughly N minutes; I'll know better after it' before you start.")
+                        f"{_minutes_words(_secs(_default_quality()) / 60)} ({QUALITY_PLAIN[_default_quality()].split(' (')[0]}; "
+                        "a few minutes more after a start); say 'first shot: roughly N minutes; I'll know better after it' before "
+                        "you start.")
             return (f" On this computer one 5 s shot takes about {_minutes_words(_secs(_default_quality()) / 60)} "
                     f"({QUALITY_PLAIN[_default_quality()].split(' (')[0]}, the whole wait per take as measured here; longer "
                     "shots take more): tell the user before you start.")
@@ -15439,11 +15779,21 @@ def _time_note(k):
             return (f" On this computer one voice sample takes about {_minutes_words(_secs('voice') / 60)}, the first one after a start "
                     "a few minutes more: tell the user before you start.")
         if k == "create_character":
+            if _secs_source("sheet") == "default":
+                return (f" One version takes roughly {_minutes_words(_secs('sheet') / 60)} here (a few minutes more after a start): "
+                        "tell the user before you start (several characters = that time each).")
             return (f" On this computer one version takes about {_minutes_words(_secs('sheet') / 60)}: tell the user before you "
                     "start (several characters = that time each).")
     except Exception:
         return ""
     return ""
+
+
+def _mends_enum(pk, pr):
+    """An enum the studio mends other words into (ENUM_SYNONYMS reaches at least one of its values)."""
+    en = (pr or {}).get("enum") or []
+    syn = ENUM_SYNONYMS.get(pk) or {}
+    return bool(en) and any(c in en for v in syn.values() for c in (v if isinstance(v, tuple) else (v,)))
 
 
 def _tool_list():
@@ -15460,6 +15810,14 @@ def _tool_list():
         # alias can fill are not required in the published schema; call still checks the full list (example call on a miss)
         if any(r in ARG_ALIASES for r in s.get("required") or []):
             s = {**s, "required": [r for r in s["required"] if r not in ARG_ALIASES]}
+        # (A test: look="live-action film" was refused by the chat program, the tool never ran): where the studio maps
+        # other words to the allowed values, the published schema lists them in words instead of a strict enum
+        if any(_mends_enum(pk, pr) for pk, pr in (s.get("properties") or {}).items()):
+            s = json.loads(json.dumps(s))
+            for pk, pr in s["properties"].items():
+                if _mends_enum(pk, pr):
+                    en = pr.pop("enum")
+                    pr["description"] = ((pr.get("description") or "").rstrip() + " " + "|".join(map(str, en))).strip()
         out.append({"name": k, "description": d, "inputSchema": s})
     return out
 
@@ -15506,244 +15864,13 @@ STALE_OK = ("status", "stop_render")
 # after an update says once that a new chat shows the new tools.
 # bumped with EVERY published change (a test fails when the code changes and this does not); 35 stayed through four
 # updates, so those homes and movies never got the "start a new chat" note. STUDIO_DATE = the day of this version (status shows both).
-STUDIO_VERSION = "38.42"
-STUDIO_DATE = "2026-12-18"
+STUDIO_VERSION = "1.0"
+STUDIO_DATE = "2026-12-21"
 # the public release name users see (status, update note, setup texts); STUDIO_VERSION stays the build number that
-# updates, version files and locks compare (an install at 38.41 sees 38.42 as newer; "1" is never compared)
+# updates, version files and locks compare (an install at 1.0 sees 1.1 as newer; the release name is never compared)
 STUDIO_RELEASE = "1"
-NEW_IN_VERSION = {"37": ["one question per new movie: turbo drafts or final quality ('always' keeps your answer for every movie)",
-                         "a pose taken from a photo is shown as a stick figure first; the still is made after your yes",
-                         "a still can become a shot's start picture in one step",
-                         "a stopped render says that nothing from it was kept"],
-                  "38.3": ["a walk-in that ends with a line: the walk happens in quiet, the line is said once at the end",
-                           "the look comes from your story, not the title",
-                           "a story you already gave is not asked again",
-                           "status shows the studio version"],
-                  "38.6": ["after an update you are told what is new, one line each"],
-                  "38.7": ["checking an empty plan says there are no shots yet and suggests planning the first one"],
-                  "38.10": ["every line of these update notes makes sense on its own"],
-                  "38.11": ["the offer to match Hermes to a smaller model memory comes up to three times, hours apart"],
-                  "38.12": ["the studio keeps working when one of its small record files is damaged"],
-                  "38.13": ["upscaling keeps the full detail by default; a lower detail setting gives less flicker",
-                            "a test measurement for tracking shots that slowly move closer (off unless switched on)"],
-                  "38.14": ["before a render the chat model is paused when memory is short, and it comes back on the next answer"],
-                  "38.15": ["a camera that cranes, dollies, pans or tracks is no longer told to stay still on a tripod",
-                            "layouts animate crane and rise moves from the camera text, and 'behind her' puts the camera behind"],
-                  "38.16": ["the video upscale says when it could not use its low-memory mode, and its texts say how far it is tested"],
-                  "38.17": ["the character creator workflow is laid out so no node lies on top of another"],
-                  "38.18": ["a person walking toward a still camera no longer reads as a camera move: the measured camera wins",
-                            "the camera check measures the background, with the people left out"],
-                  "38.27": ["a shot can be moved: edit_shot after= or before= another shot of its scene; add_shot takes before= too",
-                            "the plan check names the exact call for a missing reaction shot, with where it goes",
-                            "a shot's voice line, background, reference video, start picture or beat is removed with none as well",
-                            "a chat model stuck on the processor during a reply moves back onto the graphics card when the reply ends",
-                            "an update's install plan says from which version to which, and only what changes",
-                            "extra argument names reach the studio, which maps or ignores them, instead of the chat app refusing",
-                            "pick a take by its number as shown (take=2) as well as by seed",
-                            "a background render that kept a take with a problem now says the problem and asks the question"],
-                  "38.28": ["the face check says plainly when its models are missing, and finds them in any models folder of the setup",
-                            "a character described as cartoon or 3D animated in a photoreal movie: you are asked which look first",
-                            "a turnaround's own full-body picture is checked against the character's face before the orbit",
-                            "memory advice for the chat app's own chat model: it unloads after 15 idle minutes (no other setting)"],
-                  "38.29": ["a shot with a 3D layout no longer gets a left / right sentence: the layout alone says where people are",
-                            "a person the action moves (walks, climbs) no longer gets a posture word such as standing",
-                            "a stylized movie's places and stills no longer get photo words or the live-action style text",
-                            "a take's recipe names only the LoRAs it used (a stylized look uses no realism LoRA)",
-                            "the speech check reads the audio itself, so a newer audio library no longer stops it",
-                            "two people in a shot face each other and meet each other's eyes, a natural distance apart by default"],
-                  "38.30": ["a person can walk along a path in a 3D layout shot (layout_shot moves): up steps, through an arch",
-                            "the 3D layout has an arch (a wall with a passage), steps that read as steps and leafy ball-shaped trees"],
-                  "38.31": ["a take whose face or people checks failed says 'ok (not checked: ...)' and asks you to look at the people",
-                            "the look check counts the people against the shot's own number, also small, far or doubled ones",
-                            "older H3R node folders in ComfyUI: the setup updates them (backup first) instead of a copy by hand",
-                            "a new story under a taken film title is a new film by default; the agent asks you and never picks for you",
-                            "each studio start is logged, and a chat without the studio's tools tells you to start a new chat",
-                            "a new chat frees the studio's idle render models when the chat model would not fit on the card",
-                            "a copied film folder is its own film now: saves never write into the original film's folder",
-                            "the film file is backed up before every change, and files imported at once each keep their own id",
-                            "the setup installs in the background and continues after an interruption with the same code",
-                            "the setup shows home folders as ~ and %LOCALAPPDATA%, never with the computer's user name"],
-                  "38.42": ["the 360 panorama LoRA comes from Hugging Face; a copy under an earlier name still works",
-                            "answers say when a background render finished since your last message",
-                            "following your own movement: the film's recordings are listed, the one in use suggested",
-                            "the 2x upscale uses the published Mickmumpitz nodes; steadied detail can look a bit different",
-                            "a model server shared by several chats no longer sets off a needless memory-window warning",
-                            "the setup shows its plan as text and can update an older Mickmumpitz node pack after your yes",
-                            "ffmpeg is no longer in the download: the setup finds it on your computer or installs it after your yes",
-                            "on unified memory a tight render starts with a heads-up; it only stops when memory would run out"],
-                  "38.41": ["a film copied to another folder, drive or computer finds its places, pictures and takes again",
-                            "the look check asks whether the shot's movement happens; every take says what it was rendered with",
-                            "a background render waits while the chat model is loaded again, then goes on or says why",
-                            "on one graphics card the setup offers to turn off the chat's background review (your choice)"],
-                  "38.40": ["when pose following waits for files, the answer says which one and who gets it",
-                            "the 360 location LoRA comes from Hugging Face; the setup names where it goes",
-                            "cutting a film without shots says so plainly",
-                            "voice models already on the computer are found (any models folder's tts); never a download offer first",
-                            "an insert of a thing in hands (size INSERT or 'no faces') never gets a two-shot with faces",
-                            "a shot without people gets its background sentence (no error)",
-                            "check_plan flags faces in a shot whose text says none, and shots without a background sentence",
-                            "an insert's action may say frame left / frame right for the hands and things",
-                            "no physical-contact warning for 'huge' or for a camera push in",
-                            "a reverse angle (view=reverse) swaps the sides for that shot: no extra beat, the place view looks back",
-                            "grid-line check: straight edges of the place behind people no longer re-render a take",
-                            "a laugh or a smile in the shot wins over a stern face in the character's description",
-                            "before saying memory is short, the studio frees its own ComfyUI and measures again",
-                            "the cut lists what the look check saw in each shot, and what the film ends on",
-                            "the cut's answer opens with one question about the shots it kept with open problems",
-                            "set_blocking on an existing entry adds or changes only the named people; the rest keep their place",
-                            "set_map takes placed_on (what a thing stands on, in words); the old 'on' still works, also true"],
-                  "38.39": ["shot and reverse shot show their own side of the 360 place; renders say which place view they used",
-                            "a new 360 location of a scene is a new version next to the old one, with a seam check to look at",
-                            "a 360 location is checked as a real panorama (edges meet, photo in place), retried, else said",
-                            "shot and reverse shot of a talk look 180 degrees apart in the 360 place: opposite backgrounds",
-                            "set map: old angles without a 360; with one, a landmark is named only if the shot's view shows it",
-                            "a chat model loaded partly off the graphics card is also caught between renders, at most once a minute",
-                            "an acting shot can follow your recorded body movements exactly (pose), when you ask for it",
-                            "a chat model left partly off the graphics card by a render is unloaded between shots, to reload fully",
-                            ],
-                  "38.38": ["render time estimates come from this computer's own takes per quality",
-                            "one shot can be rendered in the other quality to compare, without changing the movie",
-                            ],
-                  "38.37": ["the guides send a phone or film look on any video file to post_look, never to a script",
-                            "the guides show how to call a tool through the tool_call wrapper, with a filled list",
-                            "the setup check says when it checked another ComfyUI than the studio's; folder changes are never silent",
-                            ],
-                  "38.36": ["a take without a face score says why in its data",
-                            "the update note asks for a new chat only if a new tool seems missing",
-                            "the short studio guide also says a film's files change only through the studio's tools",
-                            "setup never copies files into ComfyUI by itself; its check warns when a drive is nearly full",
-                            "after an update the setup checks which version runs and asks for a restart only when it is needed",
-                            "an update installs Python packages only when they changed, and its plan says so with the size",
-                            "the setup installs only with a code the user wrote in the chat; an update says how long it really takes",
-                            ],
-                  "38.35": ["changing a 3D set keeps the one before and names the shots that use it",
-                            "a kept take that still has a problem (like an extra person) says so first, also in scenes and background",
-                            "a single shot leaves out where the others sit or stand, also when named by a word like 'the queen'",
-                            "a folder upscale that cannot fit in memory says so at once; its end message says why a file was not done",
-                            "a quality switch covers every shot and names those rendered in the other one; a render says its quality",
-                            "after an update on disk the studio and setup tell the user to quit Hermes fully, background service too",
-                            "the film look encodes at crf 20 (grain kept, a fifth of the size); the setup names skills changed here",
-                            "the setup says when it was updated while running, and lists the studio's ComfyUI nodes with their state",
-                            "the setup check uses the ComfyUI address the studio is set to, and asks the user to confirm it",
-                            "where the chat model leaves the card for renders, a background queue frees it between shots for the chat",
-                            ],
-                  "38.34": ["a talking acting video keeps its speech: a line from the clip's own sound needs no voice models",
-                            "importing an acting video lists its sentences and proposes the shot size the clip has",
-                            "make_4k brings any video to 3840x2160 with its shape kept (cut evenly or black bars) and says how"],
-                  "38.33": ["where the chat model reloads slowly, a scene's shots render in one batch and are shown together at the end",
-                            "the setup check names a chat model that runs partly on the processor, with the fix",
-                            "the setup can let Hermes shorten long chats earlier, so a reload after each render reads less",
-                            "the update says when an installed skill was changed here and keeps that copy in the backups",
-                            "a missing upscale node pack is named before any memory check",
-                            "set_blocking says which shots each blocking covers, so a later one is not mistaken for a reset",
-                            "a film file changed outside the tools is noticed: every shot is checked and each fix named",
-                            "post_look takes any video file; low RAM first frees the models ComfyUI keeps cached"],
-                  "38.32": ["long clips are upscaled in pieces of up to 5 s, crossfaded, with their sound, so memory stays in bounds",
-                            "a job that stops moving while memory is full is stopped and explained; status says a stuck job",
-                            "pausing an upscale keeps its finished parts and starts nothing more; asked again, it goes on from there"],
-                  "38.26": ["a second long job asked for while one runs waits its turn and starts by itself (it was dropped)",
-                            "a spoken line that fits a normal shot is no longer refused; one that is too long keeps your words",
-                            "after a job the chat model goes back onto the graphics card, so answers stay fast on smaller cards",
-                            "an update keeps your films folder, ComfyUI port and Python environments from the earlier install",
-                            "a take with more people than the shot plans is pointed out to you, also after the automatic re-render",
-                            "a check that fails before a render now stops the render instead of letting it start",
-                            "a new character with a name from another film starts fresh; you hear once that the other one exists",
-                            "the installer stops when given another Hermes home than the one the studio is in, and names the right one",
-                            "the install plan comes as one text to show you word for word, its confirmation code included",
-                            "an update points the studio's Hermes entries at the new pack and checks the version Hermes starts",
-                            "pictures and clips come with ready-made MEDIA lines, so the chat links the right file",
-                            "the upscale says when ComfyUI's H3R-Looks nodes are too old to split the decode, and what to copy",
-                            "a crane or stairs layout shot no longer promises exact steps: fine steps may become a ramp",
-                            "every tool accepts the movie's name, also the ones that do not need it",
-                            "stopping works while a long job runs in the background",
-                            "other names for a tool's arguments are understood, and a wrong call gets an example of the right one",
-                            "a render the chat program cuts at its time limit goes on in the background instead of being stopped"],
-                  "38.25": ["layout shots follow the set's depth and outlines softly: no more wireframe lines in the picture",
-                            "a shot's layout shows only the people in that shot; others of the scene stay out of it",
-                            "characters, place pictures and voices longer than one chat step go on in the background, never twice",
-                            "the memory check fits computers with their own graphics card and counts what the studio already holds",
-                            "a character made by a call that was cut off is found and used, never made twice",
-                            "a new picture job never starts while the last one is still running; you hear that instead",
-                            "setup counts a running ComfyUI as yours only when its folder is checked; any other one is left alone",
-                            "the news after an update comes once and short, in the first chat using the studio",
-                            "a test switch (H3R_BACKVIEW=c) sends shots seen from behind without the portraits picture",
-                            "a test switch (H3R_BACKVIEW=d) sends shots seen from behind the sheet's body views only",
-                            "a test switch (H3R_SHEET_PAD=grey) fills a character sheet's black side bars with its own grey",
-                            "a test switch (H3R_STANDIN_TEXT=1) words a layout stand-in's place and size into the shot text"],
-                  "38.24": ["the 2x upscale frees each finished piece before the next one starts, so it needs less memory at its peak",
-                            "a memory log for the 2x upscale (H3R_K6_PROBE=1), off unless switched on",
-                            "a test switch (H3R_BACKVIEW) gives shots seen from behind the back view from the character sheet",
-                            "shots seen from behind or walking away are framed by the back and the figure, never by a face",
-                            "the camera height comes from the shot's camera text when it names one (no extra eye level)",
-                            "a look check for a face far too big for the shot, or for the same person twice in one picture",
-                            "the look check rerolls when it counts more people than the shot plans",
-                            "the chat window size is read for the chat model itself, not for another loaded model",
-                            "the look check uses the chat model in use and never loads another model of its own",
-                            "model names match the way Ollama reads them: qwen4 is qwen4:latest, in every check",
-                            "a render that cannot fit next to a chat model the studio cannot pause waits for your choice",
-                            "render anyway is an explicit choice (status render_anyway), for when memory is short",
-                            "status shows the chat model's size and window also when its server asks for a key",
-                            "a one-person shot with a facing that names someone else is mended, not refused",
-                            "movie.json's cut_order always lists the shots in cut order",
-                            "video renders are no longer counted as picture jobs in the memory check",
-                            "a layout shot with a crane or stairs follows its layout closely instead of medium",
-                            "the installer finds a running ComfyUI started from a portable folder or slow to answer",
-                            "the installer's line about the chat model during renders matches the setting"],
-                  "38.23": ["reading the chat window size opens only the chat server's own log and preset files, never a key file"],
-                  "38.22": ["tool answers are about a tenth shorter: no repeated wait line, the mended note once, picture names as keys",
-                            "a chat model with a small context window (up to 96K) now gets the short tool texts and the short skill",
-                            "the setup skill says it is not for film work, so a film chat no longer loads it",
-                            "a chat window that shrinks to 96K or less after the install is named once, with the way to short texts"],
-                  "38.21": ["pausing the chat model before a render touches only loaded models, never one by its default name",
-                            "a chat model that cannot be paused (llama-server with one fixed model) is now named when memory runs low",
-                            "a chat model that stayed loaded through a render now also gets memory back to answer in",
-                            "test bookings name the machine they ran on instead of a fixed label",
-                            "a tight render with chat-model pausing switched off is now named once, with the choice to pause it",
-                            "a chat model behind a server with a key is named when memory runs low, with what to do instead",
-                            "below 4 GB of free memory, a render that loads new models is not started; the reason is said plainly",
-                            "status shows free memory, the chat model as the studio sees it and the pause setting",
-                            "the installer's --keep-llm now updates an existing install and shows the change in its plan"],
-                  "38.20": ["after a render the picture models release memory when an unloaded chat model could not load again",
-                            "after a choice like 'I will describe them' or 'I have a photo' comes one plain question for the answer",
-                            "tool details can be plain fields or plain text; a missing closing bracket no longer fails the call"],
-                  "38.19": ["the video upscale decodes in pieces and keeps its tiles 8-bit: about 48 GB of system memory for a 5 s clip",
-                            "the ComfyUI log names the Kandinsky 6 version when a memory saving cannot be applied to it",
-                            "the character sheet and image workflows no longer carry a 2x finish: stills need no upscale",
-                            "a close shot with little background to measure on now says when the camera may have moved in"],
-                  # a list = one short line per item for the user; older versions are plain text (split at "; ")
-                  "35": "a walk or hand-in-hand shot gets a frame wide enough to show it, the agent says up front when a laugh after a line will be silent, and a new character who only shares a name with one from another film starts with a clean folder",
-                  "32d": "picture editing (edit_picture, keep_edit, undo_edit)",
-                  "32e": "voice options to choose from (pick_voice), a before/after picture with every edit, up-front waits",
-                  "32f": "3D layouts: the camera follows the shot's words (eye level, low, high, top down), more set pieces (temple, "
-                         "torii, lanterns, railing, bench, counter, boat), on= / next_to= placement, a set check, mannequin stand-ins",
-                  "32g": "steadier picture jobs when memory is short, voices that fit the character's age and sex, a fair face check "
-                         "for small or angled faces, one-person shots in scenes blocked for others",
-                  "32g.1": "3D layouts that follow words like 'at the bottom', 'halfway up', 'on both sides' and 'facing the temple', "
-                           "a remove_shot tool, the speech check on more computers, a context check for Hermes's own model server",
-                  "32g.2": "the speech check never downloads; a missing Whisper model is reported; after an update on disk the studio "
-                           "asks for a Hermes restart before new work",
-                  "32h": "an honest movie summary from what was seen in the shots, the scene's place picture in every shot of the "
-                         "scene, music from your own file under the cut (add_music), recurring props (make_prop), rendering in the "
-                         "background while you keep planning, upscaling a whole folder, and a new take when a static shot's "
-                         "camera moves",
-                  "32i": "landmarks only where the camera sees them (a set map per scene, reverse shots), voices that stay the same "
-                         "(every line from the character's one voice, every shot's sound pinned), silent shots that stay silent, "
-                         "turbo first for every new movie with the time per shot, a pose from a photo for stills, safer setup (the "
-                         "installer runs only with the code from your own reply)",
-                  "32i.1": "a plain answer to 'what can you do?', a person blocked in the centre no longer appears twice in an "
-                           "over-the-shoulder shot, and a look check that names a wrong action re-renders the shot",
-                  "32i.2": "people driving keep their eyes on the road (the camera at the side window), and an extra person in an "
-                           "over-the-shoulder shot gets a plan change, not just a new seed",
-                  "32i.3": "a shot no longer asks for someone who is not in it (a scene posture like 'next to her friend' in a shot "
-                           "without the friend), and a question with a question word (how, why, what ...) is no longer reported as flat",
-                  "34": "models stay loaded between jobs of the same kind, the agent can wait in the chat for a background render "
-                        "(wait_for_render), characters from other movies come along only when you use them by name, faster models "
-                        "offered on Blackwell GPUs, a tidier films folder; a new clip is shown first, Cancel in ComfyUI stops a render "
-                        "at once, small wording problems are mended instead of refused, and a new take is only made when you say so; "
-                        "a shot with a line can be longer when you ask (the line, then the action after it in silence)",
-                  "33": "the agent is now called Mumpitz Studio: its tools read mumpitz-studio / mumpitz-setup (H3R stays the name "
-                        "of the model pack and its workflows); a render that stops responding is stopped, retried once and reported; every "
-                        "movie now lives in its own folder under Projects (tidy_projects puts an older films folder in order)"}
+# what changed per build, newest first: {"1.1": ["one plain line per change", ...]}. Empty for the first release.
+NEW_IN_VERSION = {}
 _VERSION_TOLD = set()
 
 
@@ -16045,6 +16172,7 @@ def call(name, args):
             _OUTSIDE_NOTES.clear()
             _CHANGED.clear()
             _MEM_NOTES.clear()
+            _ANYWAY["granted"] = False           # a render anyway that one job used never reaches the next tool call
             _hl_notes(None)
             alone = name != "new_movie" and args.get("movie") in (None, "") and _needs_movie(fn)
             cur = _CURRENT.get("movie") if alone else None
@@ -16101,7 +16229,7 @@ def call(name, args):
         except FileNeedsAnswer as e:         # a dragged-in file needs the user's answer first: a question, not an error
             res, bad = e.res, True
         except Exception as e:
-            res, bad = {"ok": False, "error": f"{type(e).__name__}: {e}"}, True
+            res, bad = _error_answer(name, args, e), True
         if (norm_notes or _CHANGED) and isinstance(res, dict):
             res["changed"] = norm_notes + list(_CHANGED)
             if res.get("ok") is False:               # never "mended instead of refusing" next to a refusal
@@ -16132,6 +16260,10 @@ def call(name, args):
                         res["show_how"] = ("Show each show_user picture in the chat (its MEDIA line) and put its full-size path from "
                                            "show_full (by the picture's file name) under it ('full size: <path>'). Tools always use "
                                            "the full files.")
+    try:                        # no '..' in a path the chat sees (it retyped one as characters\S01\..\<name>)
+        res = hf.norm_paths(res)
+    except Exception:  # noqa: BLE001
+        pass
     if isinstance(res, dict) and (_BG["done"][_BG["told"]:] or _bg_running()):
         new = _BG["done"][_BG["told"]:]
         _BG["told"] = len(_BG["done"])
@@ -16263,6 +16395,14 @@ def _drop_preview(p):
             os.remove(_preview_of(p))
     except OSError:
         pass
+
+
+def _error_answer(name, args, e):
+    """An unexpected tool error: its traceback goes to <home>/_studio/errors.log; the answer says where it happened. Missing node
+    types are not an error of the studio: their plain answer."""
+    if isinstance(e, NodesMissing):
+        return dict(e.answer)
+    return hf.error_answer(_sysf("errors.log") if os.path.isdir(HOME) else None, name, args, e)
 
 
 def _show_files(res):
@@ -16460,7 +16600,7 @@ LONG_TOOLS = ("create_character", "make_turnaround", "make_location", "make_plac
               "render_shot", "render_scene", "finish_shot", "finish_scene", "upscale_image", "make_still", "make_prop",
               "edit_picture", "post_look", "test_shot", "test_voice")
 LONG_EST = {"create_character": "sheet", "add_character_version": "sheet", "make_turnaround": "sheet", "make_voice": "voice",
-            "voice_line": "voice"}
+            "voice_line": "voice", "render_shot": "shot"}
 _LJ = {"thread": None, "name": None, "key": None, "started": None, "t0": 0.0, "est": 0.0}
 _LJ_DONE = []          # finished background tool answers not told yet: (tool, answer)
 _LJ_QUEUE = []         # long jobs asked for while one runs in the background: started one after the other, in order
@@ -16486,6 +16626,9 @@ def _lj_est(name, args):
     kind = LONG_EST.get(name)
     if not kind:
         return 0.0
+    if kind == "shot":              # the shot's own quality, else this computer's default (turbo first)
+        q = str((args or {}).get("quality") or "").strip().lower()
+        kind = "final" if q in ("final", "best", "high", "full") else "draft" if q else _default_quality()
     try:
         return _secs(kind) * max(1, int((args or {}).get("versions") or 1))
     except Exception:  # noqa: BLE001
@@ -16531,7 +16674,7 @@ def _lj_start(name, args, detached=False):
         try:
             out["r"] = call(name, args)
         except Exception as e:  # noqa: BLE001
-            out["r"] = ({"ok": False, "error": f"{type(e).__name__}: {e}"}, True)
+            out["r"] = (_error_answer(name, args, e), True)
         if _LJ.get("thread") is threading.current_thread():
             if _LJ.get("detached"):
                 _LJ_DONE.append((name, out["r"][0]))
@@ -16573,8 +16716,10 @@ def _lj_run(name, args, rid):
              "tell_user": (f"This takes longer than the {round(TOOL_CAP_S / 60)} min a single step may take in this chat program, so it "
                            f"goes on in the background{em}; nothing is lost.{slow} Write anything (or ask whether it is done) and I show "
                            "it as soon as it is ready."),
-             "next": ("Do not call it again (that would not make it faster): its result comes with the next answer "
-                      "(background_result); show it then.")}, False)
+             # (A test: the agent wrote "Starting the render now:" before the call and then nothing after this answer; the
+             # user had to ask): the answer says to reply now, in a message of the agent's own
+             "next": ("Answer the user now, in a message of your own: tell_user in your own words, then end your turn. Do not "
+                      "call it again: its result comes with the next answer (background_result); show it then.")}, False)
 
 
 def _lj_attach(res):
@@ -16738,7 +16883,7 @@ def _answer(i, p):
             res, err = call(nm, ar)
         res = _lj_attach(res)
     except Exception as e:  # noqa: BLE001
-        res, err = {"ok": False, "error": f"{type(e).__name__}: {e}"}, True
+        res, err = _error_answer(p.get("name"), p.get("arguments"), e), True
     _PROG.update(token=None)
     if i in _DETACHED:                  # the chat program cut this call: its result comes with the next answer instead
         _DETACHED.discard(i)

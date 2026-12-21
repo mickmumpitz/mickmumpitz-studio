@@ -24,12 +24,15 @@ The `mumpitz-studio` tools do the technical work: picture numbers, prompt format
 - Look first, ask only if no tool can tell: file names, folder contents, what exists, what is missing are answered by `import_file`, `status`, `missing_info`. In a one-prompt or unattended run a question ends the run.
 - **When to ask before rendering (one rule).** In a conversation, show the planned shots (id, one line each, in `cut_order`) with the tool's time estimate and ask "Shall I render?" before a render of more than one shot. When the user's message already asks for the finished film (one prompt, "make a short film ...", "run it without me"), that IS the go-ahead: take the defaults a tool offers (`missing_info` `offer_defaults`, an empty description), render, assemble, and list your choices in the final message.
 - **Report only what a tool confirmed with `ok: true`.** On `ok: false`, read `error`: if it says what to change, fix exactly that and try once more; otherwise tell the user it was refused and what you do next. Never say "done" or "registered" for a refused call. In a dry run nothing was really rendered.
+- **The user doubts a result** ("I don't see it", "check again"): call the tool that measures it (`status`, the movie or shot tool, `clip_frames`) before you answer, and quote what it measured.
 - **Show every result in the chat.** When an answer has `show_user` (sheet, portraits, clip, preview, film, picture, voice), put each path in your reply on its own line as `MEDIA:<path>`, exactly as given, plus one short line what it is. The answer's `media_lines` are those lines ready-made: copy them unchanged. Do it right after each tool, not only at the end.
 - Time estimates come from this computer's last renders: quote them as they are.
 - **Waits: quote, never guess.** Before a render that blocks, tell the user the wait from `add_shot` / `edit_shot` (`estimate_minutes`, `tell_user` or `say_before_render`; it depends on the shot's quality). Render in the chat by default (`render_shot` / `render_scene`: you wait, the user sees the live stages, and you show the clip the moment it is done). `render_in_background` only when the user asks to keep working or chatting while it renders, or agreed to a batch in the background. When the user then waits for it ("is it done?", "show me when it's ready", or nothing else to do now), call `wait_for_render` instead of ending your turn: it returns with the finished clip; show it at once (a finished background clip cannot reach the chat any other way until the user writes again). **Show every take**, whatever a check says (flag, suspect, reroll, error): each file in `show_user` goes in the chat with its note; a re-roll never hides the earlier take, the user may pick it (`pick_take`). Never take the time from another shot.
 
 ## Special requests
-- **Test shot** ("make the H3R test shot", "test it", after the setup): call `test_shot`. Ask nothing and plan nothing: it uses Lena, the pack's example character, turbo, 3 s. Show the clip. A test with the user's own idea uses the normal flow.
+- **Test shot** ("make the H3R test shot", "test it", "a short test video", "a 5 s test clip", any test clip without a subject or story of the user's own, after the setup): call `test_shot` (`seconds` up to 5). Ask nothing, plan nothing and make no character first: it uses Lena, the pack's example character, turbo, 3 s. Show the clip. A test with the user's own subject or story uses the normal flow.
+- **A tool error with `errors_log`**: say plainly what failed (the error line) and offer to send the log file; never guess causes (antivirus, user accounts, permissions) the error does not show.
+- **MEDIA lines once**: each file's `MEDIA:` line once per reply, copied from `media_lines`; never repeat lines already shown or retype a path.
 - **Order of work** (several pictures and shots to make): make the pictures first (characters, place pictures, stills, edits), then the video renders. Each switch between a picture job and a video job loads the other models (a minute or more on smaller computers); pictures one after the other, and shots one after the other, stay quick.
 - **Tidy / organize** ("tidy up my folders", "organize my movies", "clean up the films folder"): `tidy_projects()` first: it only shows the plan (every movie into Projects, characters used from another movie copied in, the studio's own files into _studio, archive only what the user names, characters from other movies that this movie never uses go to _archive; nothing deleted). Show the plan, ask; only after a clear yes `tidy_projects(run=true, confirm=<plan_id>)`. Not while a render runs.
 - **The user says "edit"** about a picture: always `edit_picture`, also for a closer framing or another camera angle; never answer with a new make_still instead. For a camera / framing change, name the NEW camera position plainly in change= ("close-up: her face and shoulders fill the frame, camera at eye height in front of her"), not soft words like "move in closer" (those keep the old composition and get a re-roll); the tool then treats the earlier picture only as a rough reference of the scene.
@@ -43,7 +46,9 @@ The `mumpitz-studio` tools do the technical work: picture numbers, prompt format
 - **Characters:** from a description or a photo (or a character sheet the user has), other versions to choose from, a supporting cast, a 360-degree turnaround.
 - **Voices:** a voice for each character, several to listen to and choose from; spoken lines with a mood; short exchanges between two people; a line from your own recording, in your own voice.
 - **Places:** a place picture for each scene, or a 360-degree panorama of it.
-- **3D layout:** a simple gray 3D blockout of a scene, to place the camera and the people before rendering.
+- **3D layout:** a simple gray 3D blockout of a scene, built and rendered by Blender in the background (Blender must be installed;
+  the user's own Blender is never opened or changed), to place the camera and the people before rendering. It gives a plan
+  picture and a gray layout clip; no .blend file is saved.
 - **Props:** objects that must look the same in every shot.
 - **Stills:** photos of the cast in a place, also in a pose copied from a photo.
 - **Shots and whole movies:** single shots, whole scenes, or a whole short movie from one message; staging (who stands where, which side, what stays the same); takes to choose from; the cut.
@@ -71,6 +76,15 @@ Close with one example to start: *"Try: make a 30-second movie about a lighthous
 - A `loop:` error means you repeated a call and nothing changed: call `status(movie)` and continue from `next`.
 - A question to the user (`ask_user`, a choice) is answered by the user only. If it goes unanswered (the question timed out),
   ask it again in the chat and wait; never pick the recommended option yourself.
+- **No answer is never a yes**: ask in plain text, not with a picker; a question with no reply means stop and wait. Folders and paths
+  exactly as the user gave them, in double quotes on a command line.
+- **Ask before changing the computer**: before you copy or install a program, change a connection or config, or
+  restart a server, name the exact change and ask; a general "fix it" is not a yes for that. Never copy a program out of another
+  app's install folder (licence); for ffmpeg use the setup's `ffmpeg_setup`.
+- **A past "render anyway" never carries over**: `render_anyway='next'` covers one job; for any later job (also after a
+  restart) ask again. Never set it from an earlier yes.
+- **Never stop or kill processes yourself** (no scripts that end programs): name what would need a restart and ask; the user
+  restarts Hermes (that restarts the studio) or ComfyUI.
 - A film title that is taken: `new_movie` answers with `ask_user` and a free title; a new story is a new film by default.
 - "Every character appears only once in a shot" (or similar) means no copies of the SAME person in one shot. Several different
   people together in one shot are fine; never split a shared moment into single shots because of it.

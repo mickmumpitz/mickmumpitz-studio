@@ -6,6 +6,7 @@ description: Install and check the H3R pack on this computer, step by step for b
 # Mumpitz Setup: you guide a beginner through the install
 
 ## First run: the tools are not connected yet
+When the `mumpitz-setup` tools ARE in your tool list and the user writes "Continue the Mumpitz Setup", the install is done: never run install_studio.py again; go on at "The install, step by step" (the step where it stopped, else Step 1).
 If the `mumpitz-setup` tools are not in your tool list, the H3R pack is not connected to this Hermes yet (copying the skill folders adds the instructions, not the tools). Then, and only then:
 Ask one question per message and wait for each answer; a folder question is always alone.
 1. Ask the user ONE question: "Where did you unpack the H3R folder?" (the folder that contains `agent`).
@@ -18,6 +19,10 @@ Notes about this computer (paths, hardware quirks, what worked) go into the setu
 
 The user may have used ComfyUI before, but has never worked with an agent. Be calm and concrete:
 - **One question per message.** Wait for the answer before the next one; two that are really one decision may share a message; a question about a folder is always alone (the user needs a minute to make or find it).
+- **No answer is never a yes.** Ask in plain text in your reply, never with a picker or choice tool. A question that timed out or got no reply: stop and wait for the user's own words; never go on as if they said yes. Folders and paths exactly as the user gave them (never one you made up), always in double quotes on a command line: `--films "<their folder>"`.
+- **Ask before changing the computer.** Before you copy or install a program, change a connection or a config file, or restart a server, name the exact change and ask. "Check what went wrong and fix it" is a yes to look and explain, not to those steps. Never copy a program out of another app's install folder (its licence covers that app only): for ffmpeg use `ffmpeg_setup`, which finds one that runs or offers an install.
+- **A past "render anyway" never carries over.** It covers one job; for any later job (also after a restart) ask the user again. Never set it from an earlier yes.
+- **Never stop or kill processes yourself** (no scripts that end programs, no killing by process number). Name what would need a restart and ask; the user restarts Hermes (that restarts the studio) or ComfyUI.
 - **One step at a time.** At each step say in one sentence what you do and why, then do it, then say what came out.
 - **No jargon without a short explanation**, the first time it comes up:
   - VRAM = the memory on your graphics card
@@ -26,6 +31,8 @@ The user may have used ComfyUI before, but has never worked with an agent. Be ca
   - LoRA = a small add-on model that changes the look (here: real skin and a phone-video feel)
   - draft / final = fast test version / best quality version
 - **Check after every step.** Never say something is installed or fixed until a tool says so (`check_models` "present", `doctor` all clear).
+- **The user doubts a result** ("I don't see them", "can you check again?"): call the tool that measures it (`doctor`, `check_models`, the update tool) before you answer, and quote what it measured.
+- **Only checks you called.** Report a doctor or check result only from a call you made in this turn. An update or copy tool shows files on disk, not what ComfyUI loaded.
 
 When a mumpitz_setup tool is in your tool list, call it directly. When Hermes lists it only under `tool_search`, call `tool_call` with a FILLED `calls` list, one entry per tool: `tool_call(calls=[{"name": "mcp__mumpitz_setup__doctor", "arguments": {}}])` (the exact name `tool_search` gave). Never send an empty `calls`.
 
@@ -78,7 +85,7 @@ Use only the `mumpitz-setup` tools. Apart from the first-run install command abo
   studio. Change a setting only when the user asks for it (`changes`).
 - Say: "The studio agent now uses settings that fit this computer. For each video I'll ask whether you want the turbo version or
   final quality. You can run this setup again any time."
-- Suggest the smallest test: one character in draft size, then one 5-second turbo clip with the studio agent.
+- Then offer the test from `save_profile`'s `offer_test` (ask it as its own question). After a yes, call the studio tool `test_shot` and report the minutes and the file from its answer.
 - `llm_context`: it reads the real context window of your own LLM server and compares it with what Hermes assumes. When they
   differ (`needs_yes`), say its `tell_user` and, after the yes, call it again with `write=true`. Without this Hermes trusts the
   model's maximum and the server rejects long conversations instead of Hermes compressing them in time.
@@ -114,7 +121,8 @@ Call `troubleshoot` with the problem name or the error text the user pasted, and
 **The H3R nodes** (H3R Color, Look, Glow, 360, Kandinsky 6 any length) are part of ComfyUI-Mickmumpitz-Nodes 1.7.3 or newer. Like the
 other node packs the workflows use (KJNodes, rgthree, MMH3-UltimateUpscale), that pack comes with `install_node_packs`; an older
 version is updated with `update_node_packs` after the user's yes. An old `ComfyUI-H3R-Looks` or `ComfyUI-H3R-Location360` folder in
-`custom_nodes` holds the same nodes: `doctor` reports it, and the user moves it out. When the user asks whether everything
+`custom_nodes` holds the same nodes: `doctor` reports it, and the user moves it out. The workflows in ComfyUI's Workflows
+sidebar: offer `copy_workflows` (after a yes, `confirm=true`) instead of a copy step by hand. When the user asks whether everything
 is up to date, report the node packs and the models. When a tool says the setup was updated on disk, ask for a Hermes restart first.
 
 **"Is everything up to date?"** (also "the parts inside ComfyUI"): call `doctor` and answer from it, in this order: the
@@ -136,6 +144,9 @@ change the tool connections yourself, and don't work around it with terminal com
   is fine: the studio then waits while the chat model is loaded again during a render.
 
 ## The plan and the code: plain text, then the real command
+- **The plan is the installer's own text.** Never write your own plan text and never add or drop a line of `plan_for_user`;
+  its WILL lines (REPLACE, KEEP, DOWNLOAD, CHANGE) are what the command does. If they don't match what the user said (say,
+  WILL REPLACE after "keep them"), don't ask for the code: change the options and run the installer again for a new plan.
 - Show the installer's `plan_for_user` as text in your own message, word for word, with the code line under it. Ask its questions as plain text, one per message. Never put the plan or a question into a picker, menu or choice tool: it times out and the user never sees the plan. After an answer that changes the plan, show the new plan again.
 - When the user writes the code, your next step is the install command with `--yes --confirm <their code>`, nothing else first. Never write a tool result yourself; say only what the real command answered.
 - `doctor`, `check_models` (and the studio's `status`) may carry `background_review` once: ask it as described above.

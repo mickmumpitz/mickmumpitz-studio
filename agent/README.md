@@ -105,7 +105,10 @@ video model, downloaded only after your yes; if that file is already on this com
 ComfyUI too old, wrong folder, cut-off download, slow card) · `check_models` (exact sizes; names the link and the folder of every missing file, also the 360 LoRA on Hugging Face; no download) · `download_models` / `download_status` (only with
 `--allow-downloads` **and** your yes in the chat; only from huggingface.co; resumes; never overwrites) · `save_profile` (the settings the studio
 uses) · `llm_context` (reads your LLM server's real context window per chat (chats open at the same time share the server's memory) and the model's trained maximum, and flags a setting past it; after your yes it writes it into Hermes' `config.yaml`,
-with a backup first, so Hermes compresses long conversations in time). Node packs, ComfyUI updates and Python packages are never installed by the agent; it tells you what is missing.
+with a backup first, so Hermes compresses long conversations in time) · `install_node_packs` / `update_node_packs` (the third-party node packs at their tested versions, with their Python packages
+into ComfyUI's own Python; only after your yes; an older folder is moved to `h3r_node_backups/`, never deleted) · `copy_workflows` (puts the pack's workflows into ComfyUI's Workflows sidebar, folder `H3R`; a file of yours that differs is backed up first; only after your yes) · `move_skill` (moves a skill the doctor listed, such as one Hermes wrote itself about the studio, to a backup folder; only after your yes, nothing deleted). ComfyUI itself is never updated by the agent; it tells you what is missing.
+
+When a tool fails unexpectedly, the details go to `errors.log` in the films folder's `_studio/` folder (the system temp folder when there is no films folder yet); the agent names the error and offers you that file. Each use of "render anyway" is noted in `_studio/render_anyway.log`.
 
 | Tier | Usable memory | Canvas | Suggested quality | Longest clip | Tested? |
 |---|---|---|---|---|---|

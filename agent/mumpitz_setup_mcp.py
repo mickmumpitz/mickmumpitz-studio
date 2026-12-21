@@ -15,7 +15,8 @@ Safety:
   * Files are written only into <models>/<manifest folder>/, as <name>.part first; an existing file is never replaced.
   * After the download the size AND the sha256 from the manifest must match; otherwise the file is not installed (.bad).
   * No tokens are stored or printed (HF_TOKEN is only read from the environment for the request header).
-  * Nothing is installed (no node packs, no pip). The tool says what is missing; a person installs it.
+  * Node packs are installed or updated only with confirm=true after the user's yes (pinned commits, their requirements into
+    ComfyUI's own Python). ComfyUI itself is never updated; the tool says what is missing.
 
 Run:  python -X utf8 mumpitz_setup_mcp.py [--allow-downloads]     (stdlib only)
 Env:  H3R_STUDIO_HOME (where save_profile writes, default <project>/09_STUDIO), H3R_SETUP_MANIFEST (another manifest, for tests)
@@ -36,7 +37,8 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROJ = os.path.dirname(HERE)                                  # the pack folder (studio home default: <pack>/09_STUDIO)
+# the pack folder (<pack>/agent is this folder, next to <pack>/workflows): studio home default <PROJ>/09_STUDIO
+PROJ = os.path.dirname(HERE)
 _home_env = os.environ.get("H3R_STUDIO_HOME", "")
 if _home_env.startswith("${"):                       # an unexpanded ${H3R_STUDIO_HOME} from the Hermes config = not set
     _home_env = ""
@@ -123,6 +125,16 @@ def _gb(b):
     return round(b / GB, 1)
 
 
+# The model sets, as the user hears them. A set outside DEFAULT_SETS is offered on its own, with its size, and only its own yes
+# downloads it (a chat: the plan said "video: 1 file, 0.2 GB", the user said "download models", and the setup then asked for
+# 11 files, 19.5 GB, with the upscaler and the pose files in them).
+MODEL_SETS = {"video": "video renders (turbo and final)", "studio": "the voices and the spoken-word check",
+              "creator": "making characters from text", "extra": "orbit shots and layout control (extras)",
+              "upscale_k6": "2x video upscale (Kandinsky 6, optional)", "pose": "pose from a picture (optional)",
+              "optional": "the SILVER + DMAD variant LoRAs (switched off by default; turbo and final render without them)"}
+DEFAULT_SETS = ("video", "studio", "creator")
+
+
 # ================================================================== detect
 def _ram_bytes():
     try:
@@ -176,6 +188,14 @@ def detect_system():
     ram = _ram_bytes()
     s = {"os": f"{platform.system()} {platform.release()}", "cpu_arch": _native_arch(), "ram_gb": _gb(ram) if ram else None,
          "gpus": gpus, "ask_user": []}
+    try:                                     # one answer with the studio and the installer (h3r_files.gpu_memory), with its reason
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import h3r_files as _hf
+        _gm = _hf.gpu_memory()
+        s["unified_memory"], s["unified_how"] = _gm["unified"], _gm["unified_how"]
+        s["gpu_pool"] = _gm["gpu_free"] is not None and f"{_gm['gpu_free']:.1f} of {_gm['gpu_total']:.1f} GB free" or None
+    except Exception:  # noqa: BLE001
+        pass
     if not gpus:
         s["ask_user"].append("No NVIDIA GPU was found (nvidia-smi missing or no card). Ask which graphics card the computer has.")
     elif any(g["vram_gb"] is None for g in gpus):
@@ -279,7 +299,7 @@ def recommend(vram_gb=None, ram_gb=None, unified_memory=False, blackwell=None, w
     g = (s["gpus"] or [{}])[0]
     vram = vram_gb if vram_gb is not None else g.get("vram_gb")
     ram = ram_gb if ram_gb is not None else s.get("ram_gb")
-    unified = unified_memory or (bool(s["gpus"]) and g.get("vram_gb") is None)
+    unified = unified_memory or bool(s.get("unified_memory")) or (bool(s["gpus"]) and g.get("vram_gb") is None)
     if blackwell is None:
         blackwell = bool(g.get("compute") and g["compute"] >= 10)
     if unified and ram:
@@ -392,7 +412,8 @@ def recommend(vram_gb=None, ram_gb=None, unified_memory=False, blackwell=None, w
 
 def _plain(st):
     return [f"Video size: {st['scale'].split()[0]} of H3's native canvas" + ("" if st["scale"].startswith("1.0") else " (smaller and faster; less face detail)"),
-            "Default quality: " + ("final (F9N recipe, 20 steps, best)" if st["quality"] == "final" else "draft = TURBO MODE (8 steps, about 2x faster; re-render keepers in final if time allows)"),
+            "Best quality this computer can run: " + ("final (F9N recipe, 20 steps)" if st["quality"] == "final" else "turbo (8 steps, about 2x faster)")
+            + ". Shots always render as the turbo version first; the studio then offers final quality, and keeps a quality only when the user says so",
             f"Longest clip: {st['max_seconds']} s" + (" (5 s is the tested length)" if st["max_seconds"] > 5 else ""),
             "Character sheets: " + ("full 16 MP" if st["creator_size"] == "full" else "draft size (faster, a bit less skin detail)")]
 
@@ -402,7 +423,7 @@ REQS = os.path.join(HERE, "setup", "workflow_requirements.json")
 # Modes as in mumpitz_studio_mcp: public by default; in-house (H3R_PUBLIC=0 or the marker file) refuses 8188 / 8193 / 8199 even without --forbid-ports.
 _pub_env = os.environ.get("H3R_PUBLIC", "").strip()
 PUBLIC = (_pub_env != "0") if _pub_env else not os.path.isfile(
-    os.environ.get("H3R_INHOUSE_MARKER") or os.path.join(os.path.dirname(HERE), "H3R_INHOUSE.txt"))
+    os.environ.get("H3R_INHOUSE_MARKER") or os.path.join(PROJ, "H3R_INHOUSE.txt"))
 FORBID = {int(x) for x in (sys.argv[sys.argv.index("--forbid-ports") + 1].split(",") if "--forbid-ports" in sys.argv else []) if x}
 if not PUBLIC:
     FORBID |= {8188, 8193, 8199}
@@ -624,6 +645,15 @@ def _configured_address():
     return None, None
 
 
+_WF_WORDS = {"VIDEO": "video renders (turbo and final)", "TURNAROUND": "character turnarounds", "CHARACTER-CREATOR": "new characters"}
+_OPTIONAL_WF_WORDS = {"UPSCALE-K6": "the 2x video upscale (Kandinsky 6)"}
+
+
+def _blocks_sentence(pack, workflows):
+    w = [_WF_WORDS.get(x, f"the {x} workflow") for x in workflows]
+    return f"{' and '.join(w)[:1].upper() + ' and '.join(w)[1:]} won't work without {pack}."
+
+
 def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
     """Check this ComfyUI for the H3R pack: version, node packs, model files (also in a wrong folder), the setup profile.
     comfyui_url (optional; leave it out normally): a RUNNING ComfyUI is asked read-only which nodes it has. Without it the
@@ -729,13 +759,58 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
                                   "fix": _pack_fix(pk, p) + " (Start ComfyUI and run the doctor with its address for an exact check.)"}
             else:
                 line = f"{pk} " + ("loaded" if classes is not None else "folder present")
+                _pin = _pinned(pk) or {}
+                if _pin.get("version") and on_disk and pk not in pack_probs:     # it loads, but it is older than the tested one
+                    try:
+                        _pd = os.path.join(custom, next(n for n in names if any(h in n.lower() for h in _hints(p))))
+                        _have = _installer().pack_version(_pd)
+                    except Exception:  # noqa: BLE001
+                        _have = None
+                    if _have and _ver(_have) < _ver(_pin["version"]):
+                        line += f" ({_have}; the tested version is {_pin['version']})"
+                        pack_probs[pk] = {"severity": "probably", "workflows": [wname],
+                                          "what": f"node pack {pk} {_have} loads, but it is older than the tested {_pin['version']}",
+                                          "fix": ("Ask the user: may I update it to the tested version (from GitHub, plus its Python "
+                                                  "packages; the old folder is moved to <ComfyUI>/h3r_node_backups first, nothing "
+                                                  "deleted)? After a yes: update_node_packs(confirm=true). Then the user restarts ComfyUI.")}
                 if line not in good:
                     good.append(line)
         for cls in w.get("core_node_classes", []):
             if classes is not None and cls not in classes:
                 problems.append({"severity": "blocker", "workflow": wname, "what": f"core node {cls} is missing",
                                  "fix": f"This ComfyUI is too old for {wname}: update ComfyUI to {w['min_comfyui']}+."})
+    for pk, pp in pack_probs.items():      # what does not work without it, from workflow_requirements.json
+        req_by = [wn for wn in pp["workflows"] if req["workflows"].get(wn, {}).get("used_by_agent")]
+        if req_by:
+            pp["required_by"] = req_by
+            pp["blocks"] = _blocks_sentence(pk, req_by)
+            if pp.get("severity") == "probably" and "not found in custom_nodes" in pp.get("what", ""):
+                pp["severity"] = "blocker"      # not in the folder at all: the studio's jobs need it (ComfyUI running: exact check)
     problems += list(pack_probs.values())
+    # (A test: "all node packs loaded" while the pack was older than the 2x upscale needs; it showed only when the user asked
+    # for an upscale): an optional feature the check above skips still says up front that its node pack is too old.
+    if not workflows:
+        for wn, w in req["workflows"].items():
+            if wn in wanted:
+                continue
+            for pk in w.get("packs", []):
+                p = req["packs"].get(pk) or {}
+                mv = p.get("min_version")
+                _base = re.sub(r" \([^)]*\)$", "", pk)          # "<pack> (upscale)" is the same folder as "<pack>"
+                if not mv or any(re.sub(r" \([^)]*\)$", "", k_) == _base for k_ in pack_probs) or any(
+                        pr.get("optional_feature") == wn and pk in pr.get("what", "") for pr in problems):
+                    continue                               # no version needed, or the pack is listed above with the same fix
+                try:
+                    pd = next((os.path.join(custom, n_) for n_ in names if any(h in n_.lower() for h in _hints(p))), None)
+                    have = _installer().pack_version(pd) if pd else None
+                except Exception:  # noqa: BLE001
+                    have = None
+                if have and _ver(have) < _ver(mv):
+                    what = _OPTIONAL_WF_WORDS.get(wn, f"the {wn} workflow")
+                    problems.append({"severity": "optional", "optional_feature": wn, "workflow": wn,
+                                     "what": f"node pack {pk} {have} is older than the {mv} that {what} needs (an optional feature)",
+                                     "fix": (f"Nothing else needs it. Say it once; only when the user wants {what}: ask, then "
+                                             "update_node_packs(confirm=true), then the user restarts ComfyUI.")})
     if new_enough:
         good.insert(0, f"ComfyUI {version} is new enough for " + ("all checked workflows" if len(new_enough) == len(wanted) else ", ".join(new_enough)))
     files = []
@@ -764,6 +839,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
                 else:
                     item["state"] = "missing"
                     item["fix"] = "download it (check_models / download_models)" if f.get("verified") else _manual(f)
+                    item.update(_login_facts(f, "missing"))
             files.append(item)
     opt_ids = {f["file"]: f.get("optional_why") for f in _manifest()["files"] if f.get("optional")}
     opt = [dict(x, optional=opt_ids[x["file"]]) for x in files if x["file"] in opt_ids]
@@ -780,11 +856,18 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
             notes = json.load(open(_sysf("setup_profile.json"), encoding="utf-8")).get("notes") or []
         except (OSError, ValueError):
             notes = []
-    _np = _h3r_nodes_plan()
-    h3r_nodes = _h3r_nodes_state()
-    if _np:                    # the pack's own node folders in ComfyUI are older (a 2x upscale then needs much more memory)
-        problems.append({"severity": "probably", "what": "the studio's own nodes (the ComfyUI-H3R-* folders) in ComfyUI are older than the pack (" + ", ".join(
-            x["pack"] for x in _np["packs"] if x["new"] or x["changed"]) + f"; {_np['to_copy']} file(s))",
+    _nc = _h3r_nodes_check()
+    _np = _nc["plan"] if _nc.get("ok") and _nc["plan"].get("to_copy") else None
+    h3r_nodes = _nc.get("state") or {}
+    if _nc.get("known") and not _nc.get("ok"):     # never silent: the looks, upscale and 360 workflows need these folders
+        problems.append({"severity": "probably", "what": "the studio's own node folders (ComfyUI-H3R-*) could not be checked: "
+                         + str(_nc.get("error")),
+                         "fix": ("Tell the user plainly: the looks, upscale and 360 workflows need them. The pack folder may be "
+                                 "incomplete (unzip it again, keep its folders together); H3R_NODES_DIR can name the node folder.")})
+    if _np:                    # the pack's own node folders in ComfyUI are missing or older (a 2x upscale then needs much more memory)
+        problems.append({"severity": "probably", "what": "the studio's own nodes (the ComfyUI-H3R-* folders) in ComfyUI are missing or older than the pack (" + ", ".join(
+            x["pack"] + (" not installed" if not x["installed"] else " older") for x in _np["packs"] if x["new"] or x["changed"])
+            + f"; {_np['to_copy']} file(s))",
                          "fix": ("Ask the user: may I update them (the old ones are backed up first, nothing deleted)? After a "
                                  "yes: update_h3r_nodes(confirm=true). Then the user restarts ComfyUI.")})
     for x in _changed_pack_skills():
@@ -793,9 +876,14 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
                          "fix": ("Tell the user plainly. The next pack update replaces it with the pack's version and keeps the changed copy "
                                  "in the backups folder. Don't edit the pack's skills yourself.")})
     for x in _other_h3r_skills():
-        problems.append({"severity": "hint", "what": f"another skill about H3R is installed: {x['folder']} ({x['name']})",
-                         "fix": ("it may compete with mumpitz-setup / mumpitz-studio. Ask the user whether to move it to a backup: run "
-                                 f"install_studio.py again with --move-skill \"{x['folder']}\" (nothing is deleted)")})
+        own = x.get("kind") == "rivals"
+        problems.append({"severity": "hint", "what": (f"Hermes wrote a skill of its own about the studio: {x['folder']} ({x['name']})"
+                                                      if own else f"another copy of a studio skill is installed: {x['folder']} ({x['name']})"),
+                         "fix": (("Tell the user plainly: Hermes saves notes like this by itself while it works; this one may compete "
+                                  "with the pack's skills (mumpitz-setup / mumpitz-studio) and can hold notes about the user. "
+                                  if own else "Tell the user plainly: Hermes sees this skill twice and may pick the wrong copy. ")
+                                 + f"Ask: may I move it to a backup (nothing is deleted)? After a yes: move_skill(folder=\"{x['folder']}\", "
+                                 "confirm=true); then the user restarts Hermes.")})
     if not prof:
         problems.append({"severity": "hint", "what": "no setup profile saved yet",
                          "fix": "finish the setup with save_profile so the studio uses settings that fit this computer"})
@@ -851,7 +939,7 @@ def doctor(comfyui_url=None, workflows=None, wait_seconds=0):
             addr["note"] = (f"the node packs above are checked on the ComfyUI at {u_} (folder {STATE['comfyui']}); if the user has "
                             "another ComfyUI with the H3R pack, check that address instead")
     return {"ok": True, "comfyui_version": version, "server": server or "not asked (no address given, none configured)",
-            **({"comfyui_address": addr} if addr else {}), **({"h3r_nodes": h3r_nodes} if h3r_nodes else {}), "workflows": wanted,
+            **({"comfyui_address": addr} if addr else {}), **({"h3r_nodes": h3r_nodes} if h3r_nodes else {}), "memory": _memory_line(), "workflows": wanted,
             "agent_llm": llm,
             **({"note": auto} if auto else {}), **({"computer_notes": notes} if notes else {}), "problems": problems, "good": good, "all_clear": not [p for p in problems if p.get("severity") in ("blocker", "probably")],
             "tell_user": "Everything the agent needs is in place." if not problems else
@@ -997,6 +1085,31 @@ def _manual(f):
             (f" (probably {f['candidate_url']})" if f.get("candidate_url") else "") + f", then put it at {where}")
 
 
+def _login_facts(f, state):
+    """A file only the user can download (the site needs their login): its exact size and how it is got, as data, so the agent
+    never calls it something the setup "pulls on demand"."""
+    if not f.get("needs_login") or state != "missing":
+        return {}
+    return {"size_mb": round(f["bytes"] / 1e6), "get": "manual download (login): the user downloads it with their own login "
+            f"from {f.get('page') or f.get('candidate_url')}; the setup cannot download it", "optional": bool(f.get("optional"))}
+
+
+def _set_summary(listed):
+    """Every model set with what is still missing here (count, GB), and how it is asked: the listed ones now, the others only on
+    their own yes. A yes for one set never counts for another."""
+    listed_ids = {o["id"] for o in listed}
+    rows = []
+    for g, what in MODEL_SETS.items():
+        fs = [f for f in _manifest()["files"] if f["group"] == g and _fits(f)]
+        if not fs:
+            continue
+        miss = [f for f in fs if _find(f)[1] != f["bytes"]]
+        rows.append({"set": g, "what": what, "missing": len(miss), "missing_gb": _gb(sum(f["bytes"] for f in miss)),
+                     "asked": ("in this list" if any(f["id"] in listed_ids for f in fs) else
+                               f"separately: check_models(group=\"{g}\") lists it; download only after the user's yes for this set")})
+    return rows
+
+
 def check_models(group=None):
     _auto_folders()
     if not STATE["models_dirs"]:
@@ -1013,6 +1126,8 @@ def check_models(group=None):
             continue
         if not group and ids and f["id"] not in ids and not (f.get("pack_file") or f.get("published")):
             continue
+        if not group and not ids and f["group"] not in DEFAULT_SETS and not (f.get("pack_file") or f.get("published")):
+            continue                               # no profile yet: the default sets only; the others are offered one by one
         p, size = _find(f)
         if not p:                                  # a smaller alternative already in place counts for the standard file
             for a in alts.values():
@@ -1030,12 +1145,14 @@ def check_models(group=None):
         state = "missing" if not p else ("present" if size == f["bytes"] else f"present but {size} bytes instead of {f['bytes']} (an incomplete or different file; left alone)")
         if f.get("note_alt"):
             state = f"present (the smaller version {f['note_alt']}, not tested in the H3R pack yet)"
-        out.append({"id": f["id"], "file": f["file"], "gb": _gb(f["bytes"]), "state": state, "path": p,
+        out.append({"id": f["id"], "file": f["file"], "set": f["group"], "gb": _gb(f["bytes"]), "state": state, "path": p, **_login_facts(f, state),
                     "can_download": state == "missing" and bool(f.get("verified")) and _real_link(f.get("url")),
                     "manual": _manual(f) if state == "missing" else None, **({"pack_copy": why_not} if why_not else {})})
     miss = [o for o in out if o["state"] == "missing"]
     res = {"ok": True, "files": out, "missing": len(miss), "missing_gb": round(sum(o["gb"] for o in miss), 1),
            "downloads_enabled": _downloads_on()}
+    if not group:
+        res["sets"] = _set_summary(out)
     if copied:
         res["tell_user"] = "Copied from the pack (no download): " + "; ".join(copied) + ". The 360 locations can use it now."
     return res
@@ -1172,8 +1289,15 @@ def download_models(files=None, confirm=False):
                           "download the files by hand (get_by_hand)."),
                 "would_download": [o["file"] for o in todo], "gb": gb, "get_by_hand": manual}
     if not confirm:
-        return {"ok": False, "error": f"Ask the user first: download {len(todo)} files, {gb} GB, into {STATE['models_dirs'][0]}? "
-                "Then call again with confirm=true.", "would_download": [o["file"] for o in todo], "gb": gb}
+        by_set = {}
+        for o in todo:
+            s = o.get("set") or next((f["group"] for f in _manifest()["files"] if f["id"] == o["id"]), "?")
+            by_set.setdefault(s, []).append(o)
+        sets_line = "; ".join(f"{MODEL_SETS.get(s, s)}: {len(v)} file(s), {round(sum(x['gb'] for x in v), 1)} GB" for s, v in by_set.items())
+        return {"ok": False, "error": f"Ask the user first, naming each set: download {sets_line} (together {len(todo)} files, {gb} GB) "
+                f"into {STATE['models_dirs'][0]}? Then call again with confirm=true. A yes covers only the sets named here; any "
+                "other set is asked on its own.", "would_download": [o["file"] for o in todo], "gb": gb,
+                "sets": {s: round(sum(x["gb"] for x in v), 1) for s, v in by_set.items()}}
     man = _entries()
     started = []
     for o in todo:
@@ -1269,9 +1393,34 @@ def install_node_packs(confirm=False):
         return {"ok": True, "missing": [], "present": plan["present"], "skipped": plan["skipped"],
                 "tell_user": "All node packs the workflows use are there."}
     if not confirm:
-        return {"ok": False, "missing": names, "ask_user": (f"ComfyUI lacks {len(names)} node pack(s): {', '.join(names)}. Shall I "
-                "install them (the tested versions from GitHub, plus their Python packages into ComfyUI's own Python; a few minutes)?"),
-                "then": "after a yes: install_node_packs(confirm=true)"}
+        sizes = {}
+        for x in plan["missing"]:      # the server's stated size of each zip (a HEAD request, nothing downloaded), never a guess
+            try:
+                sizes[x["pack"]] = ins.zip_size(ins.NODE_ZIP.format(repo=x["repo"], commit=x["commit"]))
+            except Exception:  # noqa: BLE001
+                sizes[x["pack"]] = None
+        mb = lambda b: f"{b / 1e6:.1f} MB" if b >= 1e5 else f"{max(1, round(b / 1e3))} KB"  # noqa: E731
+        known = [b for b in sizes.values() if b]
+        unknown = len(sizes) - len(known)
+        total = (f"{mb(sum(known))} in all" if not unknown else
+                 (f"{mb(sum(known))} for the ones with a stated size, " if known else "") + f"{unknown} size unknown")
+        listed = ", ".join(f"{n} ({mb(sizes[n]) if sizes.get(n) else 'size unknown'})" for n in names)
+        blocks = []
+        try:
+            _rq = json.load(open(REQS, encoding="utf-8"))
+            for n in names:
+                _wf = [k for k, w in _rq["workflows"].items() if w.get("used_by_agent") and n in w.get("packs", [])]
+                if _wf:
+                    blocks.append(_blocks_sentence(n, _wf))
+        except (OSError, ValueError, KeyError):
+            pass
+        return {"ok": False, "missing": names, "download_bytes": sizes, **({"blocks": blocks} if blocks else {}), "ask_user": (
+                f"ComfyUI lacks {len(names)} node pack(s): {listed}; download {total}. " + (" ".join(blocks) + " " if blocks else "")
+                + "Shall I install them (the tested versions from GitHub, plus their Python packages into ComfyUI's own Python, "
+                "which download more; a few minutes)?"),
+                "then": "after a yes: install_node_packs(confirm=true)",
+                **({"if_no": "say once, plainly: " + " ".join(blocks) + " It can be installed later (install_node_packs)."}
+                   if blocks else {})}
     py = _comfy_python()
     done = []
     res = ins.install_third_party(STATE["comfyui"], py, plan["missing"], done)
@@ -1340,9 +1489,13 @@ def ffmpeg_setup(install=False):
     install=true (only after the user's yes to the plan this answer shows: method, size, licence) installs it. The pack ships none."""
     fm = _ffmpeg_mod()
     path, where = fm.find(HOME, STATE.get("comfyui"))
+    skipped = [dict(x) for x in getattr(fm, "REJECTED", [])]
+    skip_say = (" Skipped: " + "; ".join(f"{x['path']} ({x['why']})" for x in skipped) + ".") if skipped else ""
     if path:
         _ffmpeg_record(path)
-        return {"ok": True, "ffmpeg": path, "where": where, "tell_user": f"ffmpeg is there ({where}); the studio uses it."}
+        ran = fm.runs(path)[1] if hasattr(fm, "runs") else None
+        return {"ok": True, "ffmpeg": path, "where": where, "runs": ran, **({"skipped": skipped} if skipped else {}),
+                "tell_user": f"ffmpeg is there ({where}) and runs ({ran}); the studio uses it." + skip_say}
     pl = fm.plan(HOME)
     size = f", about {pl['mb']} MB" if pl.get("mb") else ""
     lic = f"; licence {pl['license']}" if pl.get("license") else ""
@@ -1351,8 +1504,10 @@ def ffmpeg_setup(install=False):
                 "Please install it yourself: " + pl["manual"] + ". Then tell me, and I check again.")}
     if not install:
         return {"ok": False, "missing": True, "plan": {k: v for k, v in pl.items() if k != "source"},
-                "ask_user": (f"ffmpeg is not on this computer (the studio needs it to cut and join the clips). Shall I install it? "
-                             f"{pl['what']}{size}{lic}. Nothing needs admin rights."),
+                **({"skipped": skipped} if skipped else {}),
+                "ask_user": (("ffmpeg is not on this computer" if not skipped else "No ffmpeg that runs here was found" + skip_say.rstrip(".")
+                              + ".") + " The studio needs it to cut and join the clips. Shall I install it? "
+                             f"{pl['what']}{size}{lic}. Nothing needs admin rights. It is used only after it runs here."),
                 "then": "after a yes: ffmpeg_setup(install=true)"}
     if not _downloads_on():
         return {"ok": False, "missing": True, "tell_user": ("Downloads are switched off for this setup, so I don't install ffmpeg. "
@@ -1367,34 +1522,88 @@ def ffmpeg_setup(install=False):
     return {"ok": False, **r, "tell_user": "Installing ffmpeg did not work: " + r.get("error", "") + ". " + r.get("fix", "")}
 
 
+# Said with every node / workflow result: these tools measure files on disk, not what ComfyUI loaded.
+_DISK_ONLY = ("Say only what this result shows: the files on disk. It is not a doctor run and does not show that ComfyUI loaded "
+              "anything. To check, call doctor (after the restart) and answer from its result; never report a check you did not "
+              "call in this turn.")
+
+
+def _error_answer(name, args, e):
+    """An unexpected tool error: its traceback goes to <home>/_studio/errors.log (the system temp folder without a films
+    folder); the answer says where it happened."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import h3r_files as _hf
+    return _hf.error_answer(_sysf("errors.log") if os.path.isdir(HOME) else None, name, args, e)
+
+
+def move_skill(folder, confirm=False):
+    """Move a skill the doctor listed (one Hermes wrote itself, or another copy of a studio skill) to a backup folder after the
+    user's yes. Nothing is deleted."""
+    ins = _installer()
+    home = ins.hermes_home(None)
+    sk = ins.scan_skills(home)
+    listed = sk["rivals"] + sk["edited"] + sk["stale"]
+    it = next((x for x in listed if os.path.normcase(x["folder"]) == os.path.normcase(str(folder or ""))), None)
+    if not it:
+        return {"ok": False, "error": f"{folder} is not one of the skills the doctor listed", "listed": [x["folder"] for x in listed]}
+    to = os.path.join(home, ins.BACKUPS, f"moved_skills_{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}", it["folder"])
+    if not confirm:
+        return {"ok": False, "ask_user": f"May I move the skill {it['folder']} ({it['name']}) to {to}? Nothing is deleted; it can be "
+                                         "moved back.", "then": f"after a yes: move_skill(folder=\"{it['folder']}\", confirm=true)"}
+    os.makedirs(os.path.dirname(to), exist_ok=True)
+    shutil.move(it["path"], to)
+    return {"ok": True, "moved_to": to, "tell_user": f"The skill {it['folder']} is now in {to} (nothing deleted). Please restart Hermes "
+                                                    "so it no longer loads it."}
+
+
+def _memory_line():
+    """Unified memory or not (and how that was decided), the GPU's pool and the system's free memory, measured now."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import h3r_files as _hf
+        try:
+            pu = json.load(open(_sysf("setup_profile.json"), encoding="utf-8")).get("unified_memory")
+        except Exception:  # noqa: BLE001
+            pu = None
+        return _hf.memory_line(pu)
+    except Exception as e:  # noqa: BLE001
+        return {"unified": f"not readable ({type(e).__name__})"}
+
+
+def _h3r_nodes_check():
+    """The measured state of the studio's own node folders (ComfyUI-H3R-*) in the ComfyUI the setup knows.
+    {"known": False} without a ComfyUI folder, also when the pack ships no node folders of its own ("bundled": False: the H3R
+    nodes are then part of ComfyUI-Mickmumpitz-Nodes); {"known": True, "ok": False, "error"} when the pack's node folders were not found
+    (the error names the folders searched); else ok with the plan and {folder: "up to date" | "not installed" | "N file(s) ..."}."""
+    if not STATE.get("comfyui"):
+        return {"known": False}
+    try:
+        if not _installer().nodes_source():      # this pack ships none: the H3R nodes are in ComfyUI-Mickmumpitz-Nodes
+            return {"known": False, "bundled": False}
+        plan = _installer().node_plan(STATE["comfyui"])
+    except Exception as e:  # noqa: BLE001
+        return {"known": True, "ok": False, "error": f"the node check failed ({type(e).__name__}: {e})"}
+    if not plan.get("ok") or not plan.get("packs"):
+        return {"known": True, "ok": False, "error": plan.get("error") or "the pack holds no ComfyUI-H3R-* node folders"}
+    st = {}
+    for x in plan["packs"]:
+        n = len(x["new"]) + len(x["changed"])
+        st[x["pack"]] = ("not installed" if not x["installed"] else "up to date" if not n else
+                         f"{n} file(s) older than the pack or missing")
+    return {"known": True, "ok": True, "plan": plan, "state": st}
+
+
 def _h3r_nodes_plan():
     """The pack's ComfyUI-H3R-* node files that are new or differ in the ComfyUI the setup knows, or None."""
-    if not STATE.get("comfyui"):
-        return None
-    try:
-        plan = _installer().node_plan(STATE["comfyui"])
-    except Exception:  # noqa: BLE001
-        return None
-    return plan if plan.get("ok") and plan.get("to_copy") else None
+    c = _h3r_nodes_check()
+    return c["plan"] if c.get("ok") and c["plan"].get("to_copy") else None
 
 
 def _h3r_nodes_state():
     """Each of the studio's own node folders (ComfyUI-H3R-*) in the ComfyUI the setup knows against the pack's copy:
-    {folder: "up to date" | "N file(s) older than the pack" | "not installed"}; {} when unknown."""
-    if not STATE.get("comfyui"):
-        return {}
-    try:
-        plan = _installer().node_plan(STATE["comfyui"])
-    except Exception:  # noqa: BLE001
-        return {}
-    if not plan.get("ok"):
-        return {}
-    out = {}
-    for x in plan["packs"]:
-        n = len(x["new"]) + len(x["changed"])
-        out[x["pack"]] = ("not installed" if not x["installed"] else "up to date" if not n else
-                          f"{n} file(s) older than the pack or missing")
-    return out
+    {folder: "up to date" | "N file(s) older than the pack" | "not installed"}; {} when unknown (the doctor then lists why)."""
+    c = _h3r_nodes_check()
+    return c["state"] if c.get("ok") else {}
 
 
 def update_h3r_nodes(confirm=False):
@@ -1403,22 +1612,98 @@ def update_h3r_nodes(confirm=False):
     if not STATE.get("comfyui"):
         return {"ok": False, "error": "I don't know the ComfyUI folder yet: call set_folders first (or doctor)."}
     ins = _installer()
-    plan = _h3r_nodes_plan()
-    if not plan:
-        return {"ok": True, "tell_user": "The H3R node folders in ComfyUI are up to date."}
+    chk = _h3r_nodes_check()
+    if chk.get("bundled") is False:
+        return {"ok": True, "nothing_to_copy": True, "tell_agent": _DISK_ONLY,
+                "tell_user": ("This pack has no node folders of its own: the H3R nodes are part of ComfyUI-Mickmumpitz-Nodes."),
+                "next": "the doctor says whether that node pack is missing (install_node_packs) or older (update_node_packs)"}
+    if not chk.get("ok"):              # never "up to date" when the pack's node folders were not even found
+        return {"ok": False, "error": chk.get("error"), "tell_agent": _DISK_ONLY,
+                "tell_user": "I could not check or update the H3R node folders: " + str(chk.get("error"))}
+    plan = chk["plan"]
+    if not plan["to_copy"]:
+        return {"ok": True, "state": chk["state"], "custom_nodes": plan["custom_nodes"], "tell_agent": _DISK_ONLY,
+                "tell_user": "The H3R node folders in ComfyUI are up to date: " + ", ".join(chk["state"]) + " have the same files as the pack."}
     lines = [f"{x['pack']}: {len(x['new'])} new, {len(x['changed'])} changed" for x in plan["packs"] if x["new"] or x["changed"]]
     port = ins.protected_comfy(STATE["comfyui"])
     if port:
         return {"ok": False, "changes": lines, "tell_user": f"This ComfyUI runs on port {port}, which this install never changes."}
     if not confirm:
-        return {"ok": False, "changes": lines, "ask_user": ("The H3R node folders in ComfyUI are older than the pack (" + "; ".join(lines)
+        return {"ok": False, "changes": lines, "state": chk["state"], "ask_user": (
+                "The H3R node folders in ComfyUI are missing or older than the pack (" + "; ".join(lines)
                 + "). Shall I update them? The old ones are backed up outside custom_nodes first; nothing is deleted."),
                 "then": "after a yes: update_h3r_nodes(confirm=true)"}
     done = []
     copied = ins.sync_nodes(STATE["comfyui"], plan, done)
-    return {"ok": True, "copied": len(copied), "done": done,
-            "tell_user": f"Updated {len(copied)} node file(s); the old ones are backed up. Please restart ComfyUI, then I check again.",
+    after = _h3r_nodes_check()         # measured again on disk after the copy
+    st = after.get("state") or {}
+    good = after.get("ok") and all(v == "up to date" for v in st.values())
+    return {"ok": bool(good), "copied": len(copied), "done": done, "state": st, "tell_agent": _DISK_ONLY,
+            "tell_user": (f"Updated {len(copied)} node file(s); the old ones are backed up. On disk now: "
+                          + ", ".join(f"{k} {v}" for k, v in st.items()) + ". Please restart ComfyUI, then I check again."),
             "next": "after the restart: doctor(comfyui_url=..., wait_seconds=120)"}
+
+
+def _wf_source():
+    """The pack's workflow folder (<pack>/workflows) and its H3R workflow files."""
+    d = os.path.join(PROJ, "workflows")
+    try:
+        files = sorted(f for f in os.listdir(d) if f.startswith("261029_MICKMUMPITZ_H3R-") and f.endswith(".json"))
+    except OSError:
+        files = []
+    return d, files
+
+
+def copy_workflows(confirm=False):
+    """Put the pack's workflows into ComfyUI's workflow sidebar: <ComfyUI>/user/default/workflows/H3R. New files are copied; a file
+    there that differs is first backed up to <ComfyUI>/h3r_workflow_backups/H3R_prev_<time>; the same file is left alone. Nothing is
+    deleted. Only the ComfyUI the setup knows."""
+    if not STATE.get("comfyui"):
+        return {"ok": False, "error": "I don't know the ComfyUI folder yet: call set_folders first (or doctor)."}
+    root = STATE["comfyui"]
+    user = os.path.join(root, "user")
+    src, files = _wf_source()
+    if not files:
+        return {"ok": False, "error": f"no H3R workflow files found in {src}", "tell_agent": _DISK_ONLY}
+    if not os.path.isdir(user):
+        return {"ok": False, "tell_agent": _DISK_ONLY, "tell_user": (
+            f"This ComfyUI has no user folder yet ({user}): ComfyUI makes it on its first start, and ComfyUI Desktop keeps it in "
+            f"its own data folder. Start ComfyUI once and I copy them; or drag the files from {src} onto the ComfyUI window.")}
+    port = _installer().protected_comfy(root)
+    if port:
+        return {"ok": False, "tell_user": f"This ComfyUI runs on port {port}, which this install never changes."}
+    dst = os.path.join(user, "default", "workflows", "H3R")
+
+    def measure():
+        new, changed, same = [], [], []
+        for f in files:
+            q = os.path.join(dst, f)
+            (new if not os.path.isfile(q) else same if _sha256(q) == _sha256(os.path.join(src, f)) else changed).append(f)
+        return new, changed, same
+    new, changed, same = measure()
+    if not new and not changed:
+        return {"ok": True, "folder": dst, "present": same, "tell_agent": _DISK_ONLY,
+                "tell_user": f"ComfyUI's workflow list already has the pack's {len(same)} workflows (folder H3R)."}
+    if not confirm:
+        return {"ok": False, "new": new, "changed": changed, "folder": dst, "ask_user": (
+            f"May I put the pack's workflows into ComfyUI's workflow list (folder H3R): {len(new)} new"
+            + (f", {len(changed)} that differ from yours (yours are backed up first)" if changed else "")
+            + "? Nothing is deleted."), "then": "after a yes: copy_workflows(confirm=true)"}
+    import shutil
+    done = []
+    if changed:
+        bak = os.path.join(root, "h3r_workflow_backups", "H3R_prev_" + dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
+        os.makedirs(bak, exist_ok=True)
+        for f in changed:
+            shutil.copy2(os.path.join(dst, f), os.path.join(bak, f))
+        done.append(f"backup of {len(changed)} workflow(s) -> {bak}")
+    os.makedirs(dst, exist_ok=True)
+    for f in new + changed:
+        shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
+    n2, c2, s2 = measure()             # measured again on disk
+    return {"ok": not n2 and not c2, "copied": len(new) + len(changed), "done": done, "folder": dst, "present": s2,
+            "tell_agent": _DISK_ONLY, "tell_user": (f"The {len(s2)} H3R workflows are in ComfyUI's workflow list now (folder H3R). "
+                                                    "Reload the ComfyUI page to see them in the Workflows sidebar.")}
 
 
 def _changed_pack_skills():
@@ -1498,7 +1783,11 @@ def save_profile(changes=None, notes=None):
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         os.replace(p, _sysf(f"setup_profile_prev_{stamp}.json"))
     json.dump(out, open(p, "w", encoding="utf-8"), indent=1)
-    return {"ok": True, "profile": p, "settings": st, "settings_in_plain_words": _plain(st)}
+    return {"ok": True, "profile": p, "settings": st, "settings_in_plain_words": _plain(st), "offer_test": {
+        "ask_user": ("Shall I make a short test shot with Lena, the pack's example character? One 3-second turbo clip; it shows "
+                     "that everything from the character to the video works (a few minutes, longer on smaller computers)."),
+        "then": ("after a yes: the studio tool test_shot(). Show the clip and say the minutes and the file from its answer "
+                 "(test_shot.minutes, test_shot.file), not a guess.")}}
 
 
 # ================================================================== the agent's own LLM: real context window -> Hermes
@@ -1743,6 +2032,12 @@ TOOLS = {
     "update_h3r_nodes": (update_h3r_nodes, "Update the pack's own node folders (ComfyUI-H3R-*) in ComfyUI when the doctor or the "
                          "studio says they are older than the pack: backup first, nothing deleted. Ask the user first; then "
                          "confirm=true. ComfyUI needs a restart after.", S(confirm=o(BOOL))),
+    "move_skill": (move_skill, "Move a skill the doctor listed (one Hermes wrote itself about the studio, or another copy of a "
+                   "studio skill) to a backup folder: nothing deleted. Ask the user first; then confirm=true.",
+                   S(folder=o(STR), confirm=o(BOOL))),
+    "copy_workflows": (copy_workflows, "Put the pack's workflows into ComfyUI's workflow sidebar (folder H3R in ComfyUI's user "
+                       "workflows), so the user does not copy them by hand: a differing file is backed up first, nothing deleted. Ask "
+                       "the user first; then confirm=true.", S(confirm=o(BOOL))),
     "install_node_packs": (install_node_packs, "Install the third-party node packs the workflows need and ComfyUI lacks (the doctor "
                            "says which), at the tested versions. Ask the user first; then confirm=true. ComfyUI needs a restart after.",
                            S(confirm=o(BOOL))),
@@ -1851,7 +2146,8 @@ def serve():
                         res = dict(res, studio_background=_sb)
                     if p["name"] == "doctor" and isinstance(res, dict) and "ffmpeg" not in res:     # ffmpeg found, or the install offer
                         _ff = ffmpeg_setup()
-                        res = dict(res, ffmpeg=({"ffmpeg": _ff["ffmpeg"], "where": _ff["where"]} if _ff.get("ok") else
+                        res = dict(res, ffmpeg=({"ffmpeg": _ff["ffmpeg"], "where": _ff["where"], "runs": _ff.get("runs"),
+                                                 **({"skipped": _ff["skipped"]} if _ff.get("skipped") else {})} if _ff.get("ok") else
                                                 {k: _ff[k] for k in ("ask_user", "then", "tell_user") if k in _ff}))
                     if p["name"] in ("doctor", "check_models") and isinstance(res, dict) and "background_review" not in res:
                         _bo = _bg_review_once()       # the choice also reaches an update, once
@@ -1864,7 +2160,7 @@ def serve():
                 except Exception:  # noqa: BLE001
                     pass
             except Exception as e:
-                res, err = {"ok": False, "error": f"{type(e).__name__}: {e}"}, True
+                res, err = _error_answer(p.get("name"), p.get("arguments"), e), True
             _reply(i, {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], "isError": err})
         else:
             _reply(i, error={"code": -32601, "message": f"method not found: {meth}"})

@@ -37,7 +37,7 @@ Do the 4 parts in order. Do one step at a time. Finish each step before you star
    `python "PACK/agent/install_studio.py" --films "D:\My H3R films" --allow-downloads --yes --confirm cedar-olive-42`
    (a fresh-user test: with nobody answering, the agent's question tool answered itself and the installer ran on someone else's ComfyUI. The code is made for exactly these options, works once and for 2 hours; other options need a new plan and code. No reply is not a yes.)
    It takes a few minutes.
-   The two Python environments (`h3r_env` for the agents, `h3r_voice_env` for the voices, about 6 GB together) go to a local
+   The two Python environments (`h3r_env` for the agents, `h3r_voice_env` for the voices, about 6 GB each, about 12 GB together; the installer checks the free disk space first) go to a local
    folder that is never synced: `%LOCALAPPDATA%\H3R\` on Windows, `~/.local/share/h3r/` on Linux and DGX Spark. `--env "<folder>/h3r_env"`
    puts both somewhere else (the voice one next to it).
 4. CHECK: the output ends with `"ok": true`. If not: show the user the `error` text and stop.

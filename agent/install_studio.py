@@ -54,6 +54,7 @@ SKILL_DIR = "mumpitz"                             # <Hermes home>/skills/mumpitz
 OLD_SERVERS = ("h3r-setup", "h3r-studio")          # config.yaml entries of older installs
 BACKUPS = "mumpitz_backups"                        # <Hermes home>/mumpitz_backups (older installs: h3r_backups)
 STAMP = dt.datetime.now().strftime("%Y%m%d_%H%M")
+ENV_NEED_GB = 6          # one Python environment with its packages, measured (h3r_env 6.1 GB, h3r_voice_env 5.6 GB)
 
 
 TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
@@ -143,6 +144,18 @@ def machine():
     # an NVIDIA GPU next to an Arm CPU shares the system memory (DGX Spark / unified-memory systems); nvidia-smi may
     # still report a memory.total (a carve-out of the shared pool), which is not memory of its own.
     m["unified_memory"] = bool(m["gpu"]) and (m["cpu"] == "arm64" or m["vram_gb"] is None)
+    try:                                 # the same answer as the studio and the setup (a second device line, H3R_UNIFIED, RAM size)
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import h3r_files as _hf
+        g = _hf.gpu_memory()
+        if str(g["unified_how"]).startswith("set with H3R_UNIFIED"):      # the user's own setting wins, also to switch it off
+            m["unified_memory"] = bool(g["unified"])
+        else:
+            m["unified_memory"] = bool(m["gpu"]) and g["unified"] or m["unified_memory"]
+        m["unified_how"] = g["unified_how"]
+    except Exception:  # noqa: BLE001
+        pass
     return m
 
 
@@ -413,9 +426,18 @@ NODE_PREFIX = "ComfyUI-H3R-"
 NODE_SKIP = ("__pycache__", ".git")
 
 
+def node_dirs():
+    """Where node folders of the pack's own (ComfyUI-H3R-*) may be, in this order: H3R_NODES_DIR, <pack>/workflows/custom_nodes,
+    then custom_nodes/ or comfy_nodes/ next to the agent folder. This pack ships none (the H3R nodes are part of
+    ComfyUI-Mickmumpitz-Nodes); the search stays for a folder the user names."""
+    up = os.path.dirname(HERE)
+    return [d for d in (os.environ.get("H3R_NODES_DIR") or "", os.path.join(up, "workflows", "custom_nodes"),
+                        os.path.join(up, "custom_nodes"), os.path.join(up, "comfy_nodes")) if d]
+
+
 def nodes_source():
-    """The pack's node folders: custom_nodes/ next to the agent folder (pack) or comfy_nodes/ (in-house)."""
-    for d in (os.path.join(os.path.dirname(HERE), "custom_nodes"), os.path.join(os.path.dirname(HERE), "comfy_nodes")):
+    """The first of node_dirs() that holds an H3R node folder, or None."""
+    for d in node_dirs():
         if os.path.isdir(d) and any(x.startswith(NODE_PREFIX) for x in os.listdir(d)):
             return d
     return None
@@ -458,7 +480,8 @@ def node_plan(comfy_root):
     """Per pack node folder: files that are new or differ by hash (files the user added are never touched or listed)."""
     src = nodes_source()
     if not src:
-        return {"ok": False, "error": "no node folders found next to the agent folder (custom_nodes/ or comfy_nodes/)"}
+        return {"ok": False, "error": "no H3R node folders found; searched: " + ", ".join(show_path(d) for d in node_dirs())
+                + " (H3R_NODES_DIR sets another folder)"}
     dst_root = os.path.join(comfy_root, "custom_nodes")
     packs = []
     for name in sorted(x for x in os.listdir(src) if x.startswith(NODE_PREFIX) and os.path.isdir(os.path.join(src, x))):
@@ -673,6 +696,23 @@ def _fetch_zip(url, dst, opener=None):
         shutil.copyfileobj(r, f, 8 << 20)
 
 
+def zip_size(url, opener=None, timeout=6):
+    """The size in bytes the download server states for url (Content-Length of a HEAD request), or None when it states none
+    (codeload often streams without one) or cannot be reached. Nothing is downloaded."""
+    import urllib.parse
+    import urllib.request
+    u = urllib.parse.urlparse(url)
+    if u.scheme != "https" or u.hostname not in NODE_HOSTS:
+        return None
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "h3r-install"})
+        with (opener or urllib.request.build_opener()).open(req, timeout=timeout) as r:
+            n = r.headers.get("Content-Length")
+        return int(n) if n and str(n).isdigit() and int(n) > 0 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def requirements_for(pack_entry, req_path):
     """The pack's requirements.txt, or a filtered copy without the packages pip_skip names (next to it, requirements_h3r.txt).
     ComfyUI-Mickmumpitz-Nodes lists ultralytics (AGPL-3.0) for detector nodes no H3R workflow uses; it is imported only when such a
@@ -827,8 +867,59 @@ CONFIRM_WORDS = ("amber", "basil", "cedar", "delta", "ember", "fjord", "garnet",
                  "acorn", "birch", "comet", "dune", "fern", "glacier", "heron", "indigo", "jasper", "koala", "lumen", "meadow", "nova",
                  "orchid", "pebble", "quill", "ridge", "sierra", "thistle", "upland", "valley", "walnut", "yonder")
 CONFIRM_HOURS = 2
-CONFIRM_KEYS = ("comfyui", "new_comfyui", "films", "env", "allow_downloads", "install_node_packs", "comfy_port", "keep_llm",
+CONFIRM_KEYS = ("comfyui", "new_comfyui", "films", "new_films", "env", "allow_downloads", "install_node_packs", "comfy_port", "keep_llm",
                 "no_voices", "move_skill", "update_nodes", "no_update_nodes", "hermes_home", "replace_entry", "compress_at")
+
+
+PLAN_RULE = ("show plan_for_user to the user word for word, with nothing added or removed. It is the installer's own text and the "
+             "code belongs to exactly that text. If a WILL line does not match what the user said, do not ask for the code: change "
+             "the options and run the installer again for a new plan.")
+
+
+def will_lines(a, est, plan, cfg, home, update, voice_env, pk_download=False):
+    """Every decision this run will carry out, in plain words, made from the options themselves (never from the agent's words):
+    WILL REPLACE / WILL KEEP / WILL DOWNLOAD / WILL CHANGE."""
+    out = []
+    rep = list(dict.fromkeys(getattr(a, "replace_entry", None) or []))
+    foreign = {x["entry"]: x for x in est.get("foreign", [])}
+    ours = set(est.get("ok", [])) | {x["entry"] for x in est.get("repoint", [])}
+    for n in rep:
+        if n in foreign:
+            out.append(f"WILL REPLACE: the Hermes entry {n} that this installer did not write (it starts: {foreign[n]['starts']}) "
+                       "with the studio's own entry; config.yaml is backed up first.")
+        elif n in ours:
+            out.append(f"WILL KEEP: the Hermes entry {n}: it is already this installer's own, so replacing it changes nothing "
+                       "(already ours, kept).")
+    for n, x in foreign.items():
+        if n not in rep:
+            out.append(f"WILL KEEP: the Hermes entry {n} that this installer did not write, unchanged.")
+    keep_ok = [n for n in est.get("ok", []) if n not in rep]
+    if keep_ok:
+        out.append("WILL KEEP: the Hermes entr" + ("ies " if len(keep_ok) > 1 else "y ") + " and ".join(keep_ok) + " (already this "
+                   "installer's own; only the settings named below change).")
+    for x in est.get("repoint", []):
+        out.append(f"WILL CHANGE: the Hermes entry {x['entry']} starts the pack in {fwd(HERE)} instead of {x['from']} (its settings "
+                   "stay; config.yaml is backed up first).")
+    if not foreign and not est.get("ok") and not est.get("repoint"):
+        out.append(f"WILL CHANGE: Hermes gets the entries mumpitz-setup and mumpitz-studio in {cfg} (config.yaml is backed up first).")
+    if pk_download:
+        out.append("WILL DOWNLOAD: Python packages for the agent's environment (torch and the studio's packages, up to about 6 GB, "
+                   "from the Python package servers).")
+    if voice_env and not (update and os.path.isfile(env_python(voice_env))):
+        out.append("WILL DOWNLOAD: Python packages for the voices' environment (about 6 GB).")
+    if getattr(a, "new_comfyui", None) and plan.get("comfyui", {}).get("build"):
+        out.append(f"WILL DOWNLOAD: a clean ComfyUI ({plan['comfyui']['build']}) into {a.new_comfyui}.")
+    if getattr(a, "install_node_packs", False) and plan.get("node_packs_missing"):
+        out.append("WILL DOWNLOAD: the node packs " + ", ".join(x["pack"] for x in plan["node_packs_missing"]) + " from GitHub.")
+    out.append("WILL DOWNLOAD: no model files in this install. " + ("The setup agent asks before each model file later."
+               if getattr(a, "allow_downloads", False) else "Model downloads stay off."))
+    if getattr(a, "compress_at", None):
+        out.append(f"WILL CHANGE: Hermes shortens long chats from {a.compress_at} tokens on (config.yaml, backed up first).")
+    for s in getattr(a, "move_skill", None) or []:
+        out.append(f"WILL CHANGE: the skill {s} moves to a backup folder (nothing is deleted).")
+    out.append(f"WILL CHANGE: the H3R skills in {fwd(os.path.join(home, 'skills'))} are installed or updated (older copies go to a "
+               "backup).")
+    return out
 
 
 def _confirm_core(a, home):
@@ -846,22 +937,34 @@ def _confirm_file(home):
     return os.path.join(home, ".h3r_install_confirm.json")
 
 
-def _code_for(core, salt):
+def plan_sha(plan_text):
+    """The fingerprint of the exact plan text the user is shown."""
     import hashlib
+    return hashlib.sha256(str(plan_text).replace("\r\n", "\n").encode("utf-8")).hexdigest()
+
+
+def _code_for(core, salt, psha=None):
+    """The code for these options AND, when given, this exact plan text: other words = another code."""
+    import hashlib
+    if psha:
+        core = {**core, "plan_sha": psha}
     d = hashlib.sha256((salt + json.dumps(core, sort_keys=True)).encode()).digest()
     return f"{CONFIRM_WORDS[d[0] % len(CONFIRM_WORDS)]}-{CONFIRM_WORDS[d[1] % len(CONFIRM_WORDS)]}-{d[2] % 90 + 10}"
 
 
-def make_confirm(home, core):
-    """A new code for this plan (the earlier one is replaced). Kept in the Hermes home; None when it can't be written."""
+def make_confirm(home, core, plan_text=None):
+    """A new code for this plan (the earlier one is replaced), bound to the options and to the exact plan text the user is
+    shown. Kept in the Hermes home; None when it can't be written."""
     import secrets
     salt = secrets.token_hex(8)
+    psha = plan_sha(plan_text) if plan_text is not None else None
     try:
         with open(_confirm_file(home), "w", encoding="utf-8") as f:
-            json.dump({"core": core, "salt": salt, "made": dt.datetime.now().isoformat(timespec="seconds"), "made_ts": time.time()}, f)
+            json.dump({"core": core, "salt": salt, "plan_sha": psha, "made": dt.datetime.now().isoformat(timespec="seconds"),
+                       "made_ts": time.time()}, f)
     except OSError:
         return None
-    return _code_for(core, salt)
+    return _code_for(core, salt, psha)
 
 
 def check_confirm(home, core, given):
@@ -882,7 +985,7 @@ def check_confirm(home, core, given):
         age = 99
     if age > CONFIRM_HOURS:
         return f"the code is older than {CONFIRM_HOURS} hours (run without --yes again)"
-    code = _code_for(core, rec["salt"])
+    code = _code_for(core, rec["salt"], rec.get("plan_sha"))
     if " ".join(str(given).lower().split()).replace(" ", "-") != code:
         return "that is not the code of this plan"
     # (A test chat: the agent typed the code it had read from the dry run; the user never saw it): the code must also
@@ -1286,8 +1389,9 @@ def _inhouse():
     env = os.environ.get("H3R_PUBLIC", "").strip()
     if env:
         return env == "0"
-    here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.isfile(os.environ.get("H3R_INHOUSE_MARKER") or os.path.join(os.path.dirname(os.path.dirname(here)), "H3R_INHOUSE.txt"))
+    up = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = up if os.path.isdir(os.path.join(up, "workflows")) else os.path.dirname(up)      # the pack folder, or the project folder
+    return os.path.isfile(os.environ.get("H3R_INHOUSE_MARKER") or os.path.join(root, "H3R_INHOUSE.txt"))
 
 
 NEVER_PROBE = (8188, 8193, 8199)
@@ -1478,8 +1582,7 @@ def scan_models(root, m):
     except (OSError, ValueError):
         return None
     key = f"{m['os']}_{m['cpu']}"
-    files = [f for f in man["files"] if f["group"] in ("video", "studio", "creator")
-             and not ((f.get("only_on") and f["only_on"] != key) or (f.get("not_on") and f["not_on"] == key))]
+    files = [f for f in man["files"] if not ((f.get("only_on") and f["only_on"] != key) or (f.get("not_on") and f["not_on"] == key))]
     dirs = _models_dirs(root)
     by_name = {}
     names = {os.path.basename(n.replace("\\", "/")) for f in files for n in [f["file"]] + list(f.get("aliases") or [])}
@@ -1498,7 +1601,8 @@ def scan_models(root, m):
         want = [os.path.join(d, f["folder"], *n.replace("\\", "/").split("/")) for n in [f["file"]] + list(f.get("aliases") or [])
                 for d in dirs]                        # an earlier name of the same file counts
         here = next((w for w in want if os.path.isfile(w)), None)
-        item = {"file": f["file"], "folder": f["folder"], "group": f["group"], "gb": round(f["bytes"] / 1e9, 1)}
+        item = {"file": f["file"], "folder": f["folder"], "group": f["group"], "gb": round(f["bytes"] / 1024 ** 3, 1),
+                "optional": bool(f.get("optional")), "login": bool(f.get("needs_login"))}
         small = None
         if not here:
             for a in alts.get(f["id"], []):
@@ -1520,8 +1624,17 @@ def scan_models(root, m):
                 out["wrong_folder"].append({**item, "path": other[0], "belongs_in": os.path.join(dirs[0], f["folder"])})
             else:
                 out["missing"].append(item)
-    need = [x for x in out["missing"] + out["wrong_size"] if x["group"] != "creator"]
-    need_c = [x for x in out["missing"] + out["wrong_size"] if x["group"] == "creator"]
+    _miss = out["missing"] + out["wrong_size"]
+    need = [x for x in _miss if x["group"] in ("video", "studio") and not x["optional"]]
+    need_c = [x for x in _miss if x["group"] == "creator"]
+    later = {}                                    # every other set the setup asks about later, each on its own yes
+    for x in _miss:
+        if x not in need and x not in need_c:
+            later.setdefault("login" if x["login"] else x["group"], []).append(x)
+    _set_names = {"upscale_k6": "2x video upscale (Kandinsky 6)", "pose": "pose from a picture",
+                  "optional": "the SILVER + DMAD variant LoRAs (off by default; turbo and final render without them)",
+                  "extra": "orbit shots and layout control", "login": "the Amateur Hour look LoRA (optional; your own download, "
+                  "it needs your Civitai login)", "video": "optional video files", "studio": "optional studio files"}
     say = [f"Models already in this ComfyUI: {len(out['present'])} of {len(files)} pack files "
            f"({round(sum(x['gb'] for x in out['present']), 1)} GB), so they won't be downloaded again."]
     smalls = [x for x in out["present"] if x.get("note")]
@@ -1535,8 +1648,13 @@ def scan_models(root, m):
     if out["wrong_size"]:
         say.append(f"{len(out['wrong_size'])} file(s) have the right name but another size (unfinished or another version); "
                    "they are left alone.")
-    say.append(f"Still needed for video: {len(need)} file(s), {round(sum(x['gb'] for x in need), 1)} GB"
+    say.append(f"Still needed for video renders (turbo and final): {len(need)} file(s), {round(sum(x['gb'] for x in need), 1)} GB"
                + (f"; for making characters from text: {len(need_c)} more, {round(sum(x['gb'] for x in need_c), 1)} GB." if need_c else "."))
+    if later:
+        say.append("Offered later, each set with its own question (a yes for one set is never a yes for another): "
+                   + "; ".join(f"{_set_names.get(g, g)}: {len(v)} file(s), {round(sum(x['gb'] for x in v), 1)} GB" for g, v in later.items())
+                   + f". Everything together: {round(sum(x['gb'] for x in _miss), 1)} GB.")
+    out["sets_later"] = {g: round(sum(x["gb"] for x in v), 1) for g, v in later.items()}
     out["say"] = say
     return out
 
@@ -1906,6 +2024,17 @@ def scan_skills(home):
     return out
 
 
+def manual_downloads():
+    """Model files the setup cannot download (the site needs the user's login): file, size, page, folder, what for, optional."""
+    try:
+        mf = json.load(open(os.path.join(HERE, "setup", "models_manifest.json"), encoding="utf-8"))["files"]
+    except (OSError, ValueError, KeyError):
+        return []
+    return [{"file": f["file"], "gb": round(f["bytes"] / 1e9, 2), "page": f.get("page") or f.get("candidate_url"), "folder": f["folder"],
+             "for": f.get("optional_why") or f.get("role") or "", "optional": bool(f.get("optional"))}
+            for f in mf if f.get("needs_login")]
+
+
 def launch_port(folder):
     """The port a ComfyUI's own start scripts give (--port N) in its folder or one level up (portable: run_*.bat next
     to ComfyUI/), or None when none or several differ."""
@@ -2152,13 +2281,20 @@ def entry_info(text, name):
         return None
     blk = lines[sp[0] + 1:sp[1]]
     ci = min((len(l) - len(l.lstrip(" ")) for l in blk if l.strip()), default=4)
-    cmd = cmd_i = args_i = None
-    args, env, in_env = [], {}, False
+    cmd = cmd_i = args_i = args_end = None
+    args, env, in_env, in_args = [], {}, False, False
     for k, l in enumerate(blk):
         s = l.rstrip("\r\n")
         if not s.strip() or s.lstrip().startswith("#"):
             continue
         ind = len(s) - len(s.lstrip(" "))
+        if in_args:          # "args:" as a block list ("- item" lines, at the key's indent or deeper), as Hermes rewrites it
+            m = re.match(r"^\s*-\s+(.*?)\s*$", s)
+            if m and ind >= ci:
+                args.append(_unq(m.group(1)))
+                args_end = k
+                continue
+            in_args = False
         if ind <= ci:
             in_env = False
             m = re.match(r"^\s+command:\s*(.+?)\s*$", s)
@@ -2167,7 +2303,9 @@ def entry_info(text, name):
             m = re.match(r"^\s+args:\s*\[(.*)\]\s*$", s)
             if m:
                 args = [_unq(x.group(0)) for x in re.finditer(r"'(?:[^']|'')*'|\"[^\"]*\"|[^,\s][^,]*", m.group(1))]
-                args_i = k
+                args_i = args_end = k
+            elif re.match(r"^\s+args:\s*$", s):
+                args, args_i, args_end, in_args = [], k, k, True
             if re.match(r"^\s+env:\s*$", s):
                 in_env = True
         elif in_env:
@@ -2177,7 +2315,8 @@ def entry_info(text, name):
     script = next((x for x in args if x.lower().endswith(".py")), None)
     ours = bool(script) and script.replace("\\", "/").rsplit("/", 1)[-1] == _OUR_FILES[name]
     return {"command": cmd, "args": args, "env": env, "script": script, "ours": ours,
-            "pack_dir": os.path.dirname(os.path.abspath(script)) if script else None, "span": sp, "cmd_i": cmd_i, "args_i": args_i}
+            "pack_dir": os.path.dirname(os.path.abspath(script)) if script else None, "span": sp, "cmd_i": cmd_i, "args_i": args_i,
+            "args_end": args_end if args_end is not None else args_i}
 
 
 def entries_status(text):
@@ -2209,19 +2348,20 @@ def repoint_entries(text, py=None):
             continue
         base = e["span"][0] + 1
         new_script = fwd(os.path.join(HERE, _OUR_FILES[n]))
+        if py and e["cmd_i"] is not None and e["command"] and \
+                os.path.normcase(os.path.abspath(e["command"])) != os.path.normcase(os.path.abspath(py)):
+            k = base + e["cmd_i"]           # (first: one line, so the args lines below keep their place)
+            ind = lines[k][:len(lines[k]) - len(lines[k].lstrip(" "))]
+            eol = "\r\n" if lines[k].endswith("\r\n") else "\n"
+            lines[k] = ind + "command: " + q(fwd(py)) + eol
+            notes.append(f"{n} now uses the Python {fwd(py)} (was {fwd(e['command'])})")
         if os.path.normcase(os.path.abspath(e["script"])) != os.path.normcase(os.path.abspath(new_script)):
             k = base + e["args_i"]
             ind = lines[k][:len(lines[k]) - len(lines[k].lstrip(" "))]
             eol = "\r\n" if lines[k].endswith("\r\n") else "\n"
             lines[k] = ind + "args: [" + ", ".join(q(new_script if x == e["script"] else x) for x in e["args"]) + "]" + eol
+            del lines[k + 1:base + e["args_end"] + 1]      # a block list becomes the one line above
             notes.append(f"{n} now starts {new_script} (was {fwd(e['script'])})")
-        if py and e["cmd_i"] is not None and e["command"] and \
-                os.path.normcase(os.path.abspath(e["command"])) != os.path.normcase(os.path.abspath(py)):
-            k = base + e["cmd_i"]
-            ind = lines[k][:len(lines[k]) - len(lines[k].lstrip(" "))]
-            eol = "\r\n" if lines[k].endswith("\r\n") else "\n"
-            lines[k] = ind + "command: " + q(fwd(py)) + eol
-            notes.append(f"{n} now uses the Python {fwd(py)} (was {fwd(e['command'])})")
         text = "".join(lines)
     return text, notes
 
@@ -2232,6 +2372,8 @@ def replace_foreign(text, names, block):
     blines = block.splitlines(keepends=True)
     for n in names or []:
         e = entry_info(text, n)
+        if e and e["ours"]:
+            out_notes.append(f"{n}: already this installer's own entry, kept (nothing replaced)")
         if not e or e["ours"]:
             continue
         lines = text.splitlines(keepends=True)
@@ -2352,6 +2494,8 @@ def _main():
     ap.add_argument("--comfyui", help="an existing ComfyUI folder the user named")
     ap.add_argument("--new-comfyui", help="an empty folder the user made: a clean ComfyUI is set up there")
     ap.add_argument("--no-voices", action="store_true", help="skip the voice environment (spoken lines then wait)")
+    ap.add_argument("--new-films", action="store_true", help="the user said, in their own words, to use the --films folder instead "
+                                                             "of the earlier install's films folder")
     ap.add_argument("--replace-entry", action="append", choices=("mumpitz-setup", "mumpitz-studio"),
                     help="an entry of that name in config.yaml that this installer did not write: replace it (the user agreed)")
     ap.add_argument("--compress-at", type=int, help="Hermes shortens long chats from this many tokens on "
@@ -2431,7 +2575,13 @@ def _main():
     py = env_python(os.path.abspath(a.env))
     films_default = str(a.films or "").strip().lower() == "default"      # <Videos>/Mumpitz Studio for new installs
     films = _projects().default_home() if films_default else (os.path.abspath(a.films) if a.films else None)
-    if films_default and a.yes and not os.path.isdir(films):
+    # (A picker question timed out unanswered and the agent went on with a films folder it made up.) A folder other than the
+    # earlier install's, while that one is still there: a question, never acted on, unless the user said so (--new-films).
+    films_mismatch = None
+    if prev.get("films") and films and os.path.isdir(prev["films"]) and not getattr(a, "new_films", False) and \
+            os.path.normcase(os.path.normpath(films)) != os.path.normcase(os.path.normpath(prev["films"])):
+        films_mismatch = (os.path.normpath(prev["films"]), os.path.normpath(films))
+    if films_default and a.yes and not films_mismatch and not os.path.isdir(films):
         _projects().make_home(films)                     # the user said OK to this exact folder; Projects + _studio inside
     plan = {"hermes_home": home, "config": cfg, "config_exists": os.path.isfile(cfg),
             "python_env": os.path.abspath(a.env), "env_exists": os.path.isfile(py),
@@ -2446,7 +2596,7 @@ def _main():
             **({"hermes_profile": f"the earlier install is in the Hermes profile '{in_profile}'; this updates that one ({home})"}
                if in_profile else {}),
             **({"env_change": f"Your current Python environment is {prev['env']}; this plan makes a new one at {os.path.abspath(a.env)} "
-                              "(about 3 GB, the voices another 3 GB)."}
+                              "(about 6 GB, the voices another 6 GB)."}
                if prev.get("env") and os.path.normcase(os.path.abspath(prev["env"])) != os.path.normcase(os.path.abspath(a.env)) else {}),
             **({"llm_unload_change": llm_change} if llm_change else {})}
     m = machine()
@@ -2616,14 +2766,38 @@ def _main():
             elif not any("GitHub" in x for x in problems):
                 problems.append(f"{name} is not in the latest ComfyUI release; follow PACK/workflows/AGENT_INSTALL.md section 1.")
     env_default = os.path.abspath(a.env) == os.path.abspath(os.path.join(local_data_dir(), "h3r_env"))
-    env_say = ("(about 3 GB; the voices' own environment, about 3 GB more, goes next to it)" if voice_env else "(about 3 GB)")
+    env_say = ("(about 6 GB; the voices' own environment, about 6 GB more, goes next to it: about "
+               "12 GB together)" if voice_env else "(about 6 GB)")
+    # measured on a Linux install: h3r_env 6.1 GB, h3r_voice_env 5.6 GB (the plan said about 3 GB each)
+    _new_envs = (0 if os.path.isfile(env_python(os.path.abspath(a.env))) else 1) + \
+                (1 if voice_env and not os.path.isfile(env_python(voice_env)) else 0)
+    if _new_envs:
+        _d = os.path.abspath(a.env)
+        while _d and not os.path.isdir(_d) and os.path.dirname(_d) != _d:
+            _d = os.path.dirname(_d)
+        try:
+            _free = shutil.disk_usage(_d).free / 2 ** 30
+        except OSError:
+            _free = None
+        _need = ENV_NEED_GB * _new_envs + 2
+        plan["env_disk"] = {"folder": _d, "free_gb": None if _free is None else round(_free, 1), "needed_gb": _need}
+        if _free is not None and _free < _need:
+            problems.append(f"The Python environments need about {_need} GB on the drive of {_d}, but only {_free:.1f} GB are free. "
+                            "Ask the user to free space there or to name another folder for them (--env \"<folder>/h3r_env\").")
     # One question each, in the user's words, with exactly what to do with the answer (short for local LLMs).
     q = []
     if not (a.comfyui or a.new_comfyui):
         q.append({"ask": "Do you already have ComfyUI on this computer, or should I set up a clean one for H3R?",
                   "then": "existing: ask for its folder and add --comfyui \"<folder>\". clean: ask them to make an empty folder for "
                           "it, tell you the path, and add --new-comfyui \"<folder>\""})
-    if films_gone:
+    if films_mismatch:
+        q.append({"ask": f"Your films are in \"{films_mismatch[0]}\" from the earlier install; this run names \"{films_mismatch[1]}\". "
+                         "Keep the earlier folder, or use the new one from now on?",
+                  "then": f"keep: --films \"{films_mismatch[0]}\". the new one, in the user's own words: add --new-films"})
+        problems.append(f"The films folder given (\"{films_mismatch[1]}\") is not the one of the earlier install "
+                        f"(\"{films_mismatch[0]}\"). Nothing was changed. Ask the user in plain text which one to use and wait for "
+                        "their own answer; never pick one yourself.")
+    elif films_gone:
         q.append({"ask": f"Your films folder from the earlier install, {films_gone}, is not there any more. Was it moved or renamed "
                          "(then tell me where it is now), or should your films start in a new folder, "
                          f"{_projects().default_home()}?",
@@ -2640,9 +2814,15 @@ def _main():
     elif env_default and not prev.get("env"):
         q.append({"ask": f"I'll put the agent's Python environment {env_say} in {os.path.abspath(a.env)}. Is that OK?",
                   "then": "yes: nothing to add. no: ask them to make a folder for it and add --env \"<that folder>/h3r_env\""})
+    manual = manual_downloads()
+    if manual:
+        plan["manual_downloads"] = manual
+    _man = ("" if not manual else " " + " ".join(
+        f"One file it cannot fetch, because the site needs your login: {x['file']} ({x['gb']} GB, {x['for']}" + (", optional" if
+        x["optional"] else "") + f"); download it yourself from {x['page']} into ComfyUI's models/{x['folder']} folder." for x in manual))
     if not a.allow_downloads:
         q.append({"ask": ("Downloads are switched off for this install. Switch them on? The setup agent still asks before each file."
-                          if prev else "May the setup agent download the models for you? It still asks before each file."),
+                          if prev else "May the setup agent download the models for you? It still asks before each file.") + _man,
                   "then": "yes: add --allow-downloads. no: nothing to add"})
     if m.get("gpu") and m.get("vram_gb") is None and not m.get("unified_memory"):
         q.append({"ask": "Does your computer have unified memory (like DGX Spark) or a graphics card with 80 GB or more?",
@@ -2654,6 +2834,11 @@ def _main():
     if plan.get("ask_port"):
         q.append({"ask": plan["ask_port"], "then": "another port: add --comfy-port <port>. the standard one: nothing to add"})
     plan["ask_user"] = q
+    HOW_TO_ASK = ("Ask each question in plain text in your reply, one per message, never with a picker or choice tool, "
+                  "and wait for the user's own answer. A question with no answer (timed out) is never a yes: stop and wait. "
+                  "Folders exactly as the user gave them, in double quotes on the command line.")
+    if q:
+        plan["how_to_ask"] = HOW_TO_ASK
     plan["comfyui_note"] = ("Part 2: recommend comfyui.build with its link and reason; if the user already has a ComfyUI, check it is "
                             "this kind (on Windows on Arm: the ARM64 one) and at least comfyui.min_version.")
     if not a.yes or problems:
@@ -2681,11 +2866,11 @@ def _main():
                     f"This is an update to Mumpitz Studio {new_r}") + ": your films, ComfyUI, port and Python environments stay; "
                    "only what is listed below changes."]
             if not plan.get("env_exists") or plan.get("env_change"):
-                say.append(f"The agent's Python environment goes to {plan['python_env']} (about 3 GB of packages).")
+                say.append(f"The agent's Python environment goes to {plan['python_env']} (about 6 GB of packages).")
             elif not a.no_packages and not env_req_same(os.path.abspath(a.env), req_stamp(torch_spec, torch_idx, pk)):
                 # said plainly, with the size; 'downloads off' is about models
                 say.append("The agent's Python environment stays, but its packages are checked and installed where they are "
-                           "missing or changed (torch and the studio's packages: up to about 3 GB from the Python package "
+                           "missing or changed (torch and the studio's packages: up to about 6 GB from the Python package "
                            "servers, nothing when they are already there)."
                            + ("" if a.allow_downloads else " 'Downloads off' covers models only; these packages still come "
                                                            "from the package servers."))
@@ -2696,7 +2881,7 @@ def _main():
         else:
             say = [f"Your computer: {m['os']} on {m['cpu']}, GPU: {m['gpu'] or 'no NVIDIA GPU found'}.",
                    f"ComfyUI for this computer: {c.get('build') or 'none (see why)'}. {c['why']}",
-                   f"The agent's Python environment goes to {plan['python_env']} (about 3 GB of packages).",
+                   f"The agent's Python environment goes to {plan['python_env']} (about 6 GB of packages).",
                    f"Your films go to {films or '(not chosen yet)'}.",
                    f"Hermes gets two new entries in {cfg} (a backup is made first) and the H3R skills."]
         if kept:
@@ -2720,7 +2905,8 @@ def _main():
             plan["ask_user"].append({"ask": f"Hermes already has an entry named {x['entry']} that this installer did not write (it "
                                             f"starts: {x['starts']}). Replace it with the studio's own entry? (config.yaml is backed "
                                             "up first)",
-                                     "then": f"yes: add --replace-entry {x['entry']}. no: stop here; nothing is changed"})
+                                     "then": f"yes: add --replace-entry {x['entry']}. no: stop here; nothing is changed, and do not "
+                                             "run the installer again to ask the same"})
         if foreign_open:
             plan["entries_foreign"] = foreign_open
         tools_home_n = os.path.normcase(os.path.abspath(os.path.expanduser(tools_home))) if tools_home else None
@@ -2791,27 +2977,38 @@ def _main():
         if not a.no_packages:
             say += [n for n in pk_notes if "Windows on Arm" in n or "No NVIDIA" in n]
         if voice_env and not (update and os.path.isfile(env_python(voice_env))):
-            say.append((f"The voices get their own Python environment in {voice_env} (about 3 GB of packages). "
+            say.append((f"The voices get their own Python environment in {voice_env} (about 6 GB of packages). "
                         + " ".join(plan["voices"]["notes"])).strip())
         say += csay
         say = list(dict.fromkeys(say))                   # no line twice ("This ComfyUI is running now ..." came twice)
-        code = make_confirm(home, _confirm_core(a, home)) if not problems and not fixes and not foreign_open else None
+        # (A chat: the user said "keep them" three times; the agent showed its own plan line "the entries stay" while the command
+        # replaced them.) The plan states every decision first, made from the options themselves, and the code belongs to it.
+        will = will_lines(a, est, plan, cfg, home, update, voice_env,
+                          pk_download=not a.no_packages and not env_req_same(os.path.abspath(a.env), req_stamp(torch_spec, torch_idx, pk)))
+        plan["decisions"] = will
+        _head = ["- " + say[0]] if update and say else []          # an update keeps its headline as the plan's first line
+        plan_text = show_path("\n".join(_head + will + ["- " + x for x in say[len(_head):]]))
+        code = make_confirm(home, _confirm_core(a, home), plan_text) if not problems and not fixes and not foreign_open else None
         code_line = f"If all of this is right, reply with the code {code} (it confirms exactly this plan)." if code else None
         if code and not plan["ask_user"]:
             say.append(code_line)
+            plan_text += "\n- " + show_path(code_line)
+        if plan["ask_user"]:                             # questions added after the first ones (node packs, chat length, ...)
+            plan["how_to_ask"] = HOW_TO_ASK
         out = {"DO_THIS_NOW": ("For each item in fixes: say its ask to the user and wait. On yes: run its run command, then its "
                                "check, then its then command. On no: stop." if fixes else
                                "Tell the user each line of problems in plain words and stop. Run this script again when they say it's fixed."
                                if problems else
-                               ("1. Write plan_for_user into your own chat message as plain text, unchanged: no summary, no rewording, never inside a picker, menu or choice tool (those time out and the user never reads the plan). 2. Ask the questions as plain text in your message, "
+                               ("1. Show plan_for_user to the user word for word, with nothing added or removed, in your own chat message as plain text: no summary, no rewording, never inside a picker, menu or choice tool (those time out and the user never reads the plan). 2. Ask the questions as plain text in your message, "
                                 "one per message, and wait for each answer (no picker or choice tool). 3. An answer that adds an option, "
                                 "or changes one: run the same command again with it (no --yes) and start at 1 with the new plan. "
                                 "Otherwise show confirm_line unchanged, under the plan. 4. " + CODE_NEXT if plan["ask_user"] else
-                                "1. Write plan_for_user into your own chat message as plain text, unchanged: no summary, no rewording, never inside a picker, menu or choice tool (those time out and the user never reads the plan). It ends with the confirmation code. 2. " + CODE_NEXT)),
+                                "1. Show plan_for_user to the user word for word, with nothing added or removed, in your own chat message as plain text: no summary, no rewording, never inside a picker, menu or choice tool (those time out and the user never reads the plan). It ends with the confirmation code. 2. " + CODE_NEXT)),
                "problems": [show_path(x) for x in problems],
                "fixes": show_paths(fixes),
-               "say_to_user": [show_path(x) for x in say],
-               "plan_for_user": show_path("\n".join("- " + x for x in say)),
+               "say_to_user": [show_path(x) for x in say[:len(_head)] + will + say[len(_head):]],
+               "plan_for_user": plan_text,
+               "plan_rule": PLAN_RULE,
                "questions": show_paths(plan["ask_user"]),
                **({"confirm_line": show_path(code_line)} if code and plan["ask_user"] else {}),
                "details": plan}
@@ -3037,6 +3234,7 @@ def _main():
             comfy = {"ok": False, "error": f"{type(e).__name__}: {e}; run again to resume"}
     elif cinfo:
         comfy = {"ok": comfy_verdict(cinfo, m)[1], **cinfo}
+    _had_choices = bool(films) and os.path.isfile(os.path.join(films, "_studio", "h3r_setup_choices.json"))
     if comfy is not None and films:
         os.makedirs(os.path.join(films, "_studio"), exist_ok=True)
         with open(os.path.join(films, "_studio", "h3r_setup_choices.json"), "w", encoding="utf-8") as f:   # read again in part 2
@@ -3071,20 +3269,26 @@ def _main():
         if config_changed or skills_changed:
             # Hermes may already run the new tools (a reload); ask for a restart only when the studio still runs the old one
             _nv = pack_studio_release() or "the new version"     # what the studio's status shows
+            # (A chat: after part 2 was done, a second run asked again for a restart and "continue at part 2": a loop.)
+            # (A test: "Continue the Mumpitz Setup at part 2" ran this installer again: the skill never says what part 2 is)
+            _cont = ("Continue the Mumpitz Setup: the install is done, go on with Step 1" if not _had_choices else
+                     "Continue the Mumpitz Setup where it stopped (the install is done; do not start a step again that is done)")
             steps.insert(0, f"Call the studio's status and read its version. If it says Mumpitz Studio {_nv} and no tool answers "
                             "that the studio was updated on disk, nothing needs a restart: ask the user to start a new chat (the "
-                            "skills are read when a chat starts) and to write: Continue the Mumpitz Setup at part 2. Otherwise ask "
+                            f"skills are read when a chat starts) and to write: {_cont}. Otherwise ask "
                             "the user to quit Hermes completely, including its background service, start it again, and then write: "
-                            "Continue the Mumpitz Setup at part 2. Don't reload or reconnect the tools yourself.")
+                            f"{_cont}. Don't reload or reconnect the tools yourself. Ask for this once.")
         if nodes.get("copied"):
             steps.append("Node files were updated: ask the user to restart ComfyUI.")
         elif nodes.get("changes"):
             steps.append("The H3R node folders in ComfyUI are older than the pack (nodes.changes): ask the user whether to update "
                          "them; yes = run again with --nodes-only --update-nodes --yes, then restart ComfyUI.")
-        nxt = " ".join(steps) or "Nothing changed. Continue where the guide says."
+        nxt = " ".join(steps) or ("The installer has nothing left to do: setup finished for this step. Say so plainly. No restart is "
+                                  "needed; don't run the installer again. Go on with the next part of the guide that is not done yet.")
     # ok and next come last: they stay visible when the output is cut to its last lines
     print(json.dumps({"done": done, "server_check": checks, "voices": voices, "comfyui": comfy,
-                      "nodes": {k: v for k, v in nodes.items() if k != "packs"}, "node_packs": packs, "ok": ok, "next": nxt}, indent=1))
+                      "nodes": {k: v for k, v in nodes.items() if k != "packs"}, "node_packs": packs, "ok": ok,
+                      "setup_finished": bool(ok and nxt.startswith("The installer has nothing left to do")), "next": nxt}, indent=1))
     if ok and not a.job_child:
         try:
             os.remove(_confirm_file(home))               # foreground: used up when its plan has finished

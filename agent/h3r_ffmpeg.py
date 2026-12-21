@@ -41,15 +41,59 @@ def sources():
         return json.load(f)
 
 
-def _ok(p):
-    if p and os.path.isfile(p):
-        if os.name != "nt" and not os.access(p, os.X_OK):
-            try:
-                os.chmod(p, os.stat(p).st_mode | 0o755)     # a zip unpack can leave it without its exec bit
-            except OSError:
-                pass
-        return True
-    return False
+# A candidate counts only when it really runs here. (A computer's first hit on PATH was a chat app's own ffmpeg inside
+# C:\Program Files\WindowsApps\<app package>: the file exists, but another program may not start it, so every render failed with
+# "PermissionError: [WinError 5] Access is denied" before anything was queued.)
+RUN = subprocess.run
+_RUN_CACHE = {}
+REJECTED = []              # the last find(): [{path, where, why}] of candidates that exist but cannot be used
+
+
+def in_windowsapps(p):
+    """Inside the WindowsApps folder under Program Files (installed app packages). The user's own alias folder (WindowsApps under
+    the local app data, Microsoft) is not meant: its entries start like normal programs (the run check still decides)."""
+    return bool(p) and re.search(r"[\\/]program files[^\\/]*[\\/]windowsapps[\\/]", os.path.abspath(p), re.I) is not None
+
+
+def runs(p, timeout=10):
+    """(True, its version line) when `p -version` really runs here, else (False, why). Cached per path and file time
+    (a timeout is not cached)."""
+    try:
+        key = (os.path.normcase(os.path.abspath(p)), os.path.getmtime(p))
+    except OSError as e:
+        return False, f"{type(e).__name__}: {e}"[:200]
+    if key in _RUN_CACHE:
+        return _RUN_CACHE[key]
+    try:
+        q = RUN([p, "-version"], capture_output=True, text=True, timeout=timeout, errors="replace")
+        out = q.stdout or ""
+        res = ((True, out.splitlines()[0][:120]) if q.returncode == 0 and "ffmpeg version" in out else
+               (False, f"it ran but did not answer as ffmpeg (exit {q.returncode}): {(q.stderr or out).strip()[-160:]}"))
+    except subprocess.TimeoutExpired:
+        # not remembered: a first start can be slow once (a virus scan, a sleeping disk); the next find() asks it again
+        return False, f"it did not answer within {timeout} s"
+    except Exception as e:  # noqa: BLE001  (PermissionError / WinError 5, a wrong architecture)
+        res = (False, f"it cannot be started here ({type(e).__name__}: {e})"[:240])
+    _RUN_CACHE[key] = res
+    return res
+
+
+def _ok(p, where=None):
+    if not (p and os.path.isfile(p)):
+        return False
+    if in_windowsapps(p):
+        REJECTED.append({"path": os.path.abspath(p), "where": where, "why": "it is inside a WindowsApps folder (another app's own "
+                         "copy, which other programs may not start)"})
+        return False
+    if os.name != "nt" and not os.access(p, os.X_OK):
+        try:
+            os.chmod(p, os.stat(p).st_mode | 0o755)     # a zip unpack can leave it without its exec bit
+        except OSError:
+            pass
+    good, why = runs(p)
+    if not good:
+        REJECTED.append({"path": os.path.abspath(p), "where": where, "why": why})
+    return good
 
 
 def home_bin(home):
@@ -96,8 +140,13 @@ def find(home=None, comfy=None, pack_dir=None):
              ("the films folder's bin", os.path.join(home_bin(home), EXE) if home else None),
              ("PATH", shutil.which("ffmpeg"))]
     tries += [("winget", p) for p in winget_paths()] + [("ComfyUI's imageio-ffmpeg", p) for p in comfy_paths(comfy)]
+    del REJECTED[:]
+    seen = set()
     for where, p in tries:
-        if _ok(p):
+        if not p or os.path.normcase(os.path.abspath(p)) in seen:
+            continue
+        seen.add(os.path.normcase(os.path.abspath(p)))
+        if _ok(p, where):
             return os.path.abspath(p), where
     return None, None
 
@@ -106,7 +155,9 @@ def plan(home=None):
     """How ffmpeg would be installed here: {method, what, license, mb, command?} (nothing is run)."""
     src = sources()
     pk = platform_key()
-    if pk.startswith("win") and shutil.which("winget"):
+    # Windows on Arm: the native LGPL arm64 build first; winget's Gyan build is x64 only (it may run emulated: accepted only after
+    # its -version run works)
+    if pk.startswith("win") and shutil.which("winget") and not (pk == "win-arm64" and (src.get("download") or {}).get(pk)):
         w = src["winget"]
         return {"method": "winget", "what": f"winget install {w['id']} ({w['what']})", "license": w["license"],
                 "mb": w.get("approx_mb"), "command": ["winget", "install", "--id", w["id"], "-e", "--source", "winget",
@@ -223,7 +274,11 @@ def install_download(home, s, fetch=None):
         if lic:
             with open(os.path.join(dst_dir, "LICENSE.txt"), "wb") as f:
                 f.write(lic)
-        return {"ok": True, "path": out, "sha256_archive": want}
+        good, why = runs(out)
+        if not good:
+            return {"ok": False, "error": f"the downloaded ffmpeg ({out}) does not run here: {why}",
+                    "fix": "install ffmpeg by hand: " + sources()["manual"]}
+        return {"ok": True, "path": out, "sha256_archive": want, "runs": why}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -237,6 +292,10 @@ def install(home, p, run=None, fetch=None, comfy=None):
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": f"{p['method']} did not run: {type(e).__name__}: {e}"[:300]}
         path, where = find(home, comfy)
+        bad = [x for x in REJECTED if x.get("where") in ("winget", "PATH")]
+        if not path and bad:
+            return {"ok": False, "error": f"{p['method']} installed ffmpeg ({bad[0]['path']}), but it does not run here: {bad[0]['why']}",
+                    "fix": "install ffmpeg by hand: " + sources()["manual"]}
         if q.returncode != 0 and not path:
             return {"ok": False, "error": (f"{p['method']} failed: " + (q.stderr or q.stdout or "")[-300:]).strip(),
                     "fix": "install ffmpeg by hand: " + sources()["manual"]}

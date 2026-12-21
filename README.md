@@ -59,16 +59,21 @@ environments go to a local folder that never syncs (`%LOCALAPPDATA%\H3R\` on Win
 The first run of a session also loads the models (1–5 min, depending on disk and RAM).
 
 ## Quick start
-**The easy way (beta):** if you use the Hermes agent app, tell it: *"Set up the H3R pack in `<folder>`: follow
-`<folder>\agent\AGENT_INSTALL_STUDIO.md`"*. It shows you a plan first and asks you every decision: where your films go (make
-that folder yourself and give it the path), which ComfyUI, where its Python environment goes, which models to download. Nothing is created
-or installed without your choice.
-**Skills first (Hermes):** `hermes skills install <owner>/<repo>/skills/mumpitz-setup` puts the setup guide into Hermes without the
-pack. Then say *"set up the H3R pack"*: the skill asks where the pack folder is (download or clone this repository first), shows you
-the plan and installs the tools and the other two skills after your yes. The skills alone are only the instructions; the tools,
-workflows and example cast are in this repository.
+**You need:** a Windows or Linux PC with an NVIDIA GPU, the Hermes agent app with a chat model, Python 3.11 or newer, and about
+120 GB of free disk space (`agent/DISK_SPACE.md`). In the EU, the UK, South Korea or the USA, apply for the MiniMax H3 license
+first: https://platform.minimax.io/h3-license
 
-Or step by step by hand:
+1. **Download** this repository as a zip (Releases, or Code → Download ZIP) and unzip it anywhere.
+2. **Make two empty folders:** one for ComfyUI, one for your films. Already have ComfyUI? Then only the one for your films.
+3. **Tell Hermes:** *"Set up the H3R pack in `<folder>`: follow `<folder>\agent\AGENT_INSTALL_STUDIO.md`"* (`<folder>` = where you
+   unzipped it).
+4. **Answer its questions:** which ComfyUI, where your films go, which models to download. It shows you a plan first; nothing is
+   created or installed without your yes.
+5. **Make the test shot** when it offers one: a 3-second clip that shows everything works.
+
+More about the agent and other ways to set it up: `agent/SETUP.md`.
+
+Without Hermes, step by step by hand:
 
 1. **License:** in the EU, the UK, South Korea or the USA, apply for the MiniMax H3 license first: https://platform.minimax.io/h3-license
    (details in `workflows/README.md`, section 0).
@@ -98,6 +103,9 @@ agent/                      Mumpitz Studio (beta): a local AI agent (Hermes + Ol
   from its own source (`workflows/MODELS.md`), under its own licence.
 - The optional extras Amateur Hour and SILVER / DMAD (by hand). We recommend
   downloading all models; a missing optional one is bypassed (Ctrl+B), and the studio agent switches it off for you.
+  The Amateur Hour LoRA (`AmateurHour_H3_000017500.safetensors`, 0.16 GB, the casual phone-video look) needs a free Civitai login, so
+  the setup agent cannot download it: get it yourself from https://civitai.com/models/2530917?modelVersionId=3317385 and put it
+  into `ComfyUI/models/loras`.
 - ComfyUI, the node packs, Hermes, Ollama and the LLM (installed from their sources). Our own H3R nodes (H3R-POST, H3R-360,
   H3R-UPSCALE-K6) are part of ComfyUI-Mickmumpitz-Nodes 1.7.3 or newer.
 - An upscaler runner for the studio agent's `finish_shot` (use H3R-UPSCALE by hand).

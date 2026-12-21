@@ -12,6 +12,9 @@ Decimal GB (1 GB = 10^9 bytes), measured on our installation. Each file counted 
 | ComfyUI | one install with its Python (portable ≈ 8 GB), node packs ≈ 0.5 | **≈ 9–16** |
 | **Minimum** | | **≈ 115–122** |
 
+The two Python environments can be larger than listed here: on a Linux install we measured 6.1 GB (studio) and 5.6 GB (voices).
+The installer therefore plans with about 6 GB each and checks the free disk space first.
+
 ## Optional
 | Part | GB |
 |---|---|

@@ -15,6 +15,11 @@ downloaded, and whether the language model stays loaded. Nothing is created or i
 torch (cu130) when it finds an NVIDIA GPU. The sections below are the same steps by hand.
 With an existing ComfyUI, the installer also looks through its models folders (including `extra_model_paths.yaml`; read only, nothing is moved) and tells you which models are already there, which sit in a wrong folder and which are still needed.
 
+**Skills first (optional):** `hermes skills install <owner>/<repo>/skills/mumpitz-setup` (owner and repo as in this repository's
+address) puts the setup guide into Hermes without the pack. Then say *"set up the H3R pack"*: the skill asks where the pack folder is
+(download or clone this repository first), shows you the plan and installs the tools and the other two skills after your yes. The
+skills alone are only the instructions; the tools, workflows and example cast are in this repository.
+
 ## Safety: what the two agents do and never do
 - **Your ComfyUI stays yours.** The port is configurable (default **8188**). The agents never start, restart, update or kill ComfyUI or any
   other program, and never cancel, clear or reorder other jobs in its queue: if the GPU is busy, they wait and tell you. The one exception
@@ -22,8 +27,10 @@ With an existing ComfyUI, the installer also looks through its models folders (i
 - **Nothing is installed or downloaded without your yes.** The setup agent asks before every download (name, size, where it goes) and
   downloads only files listed in `setup/models_manifest.json`, only from their listed source, and only when it was started with
   `--allow-downloads`. Each file is checked against the exact size (and the SHA-256 where the manifest has one) before it is used; existing
-  files are never overwritten. Node packs, ComfyUI updates and Python packages are never installed by the agents: they tell you what is
-  missing and how to add it. (The installer is the exception for what you agreed to in its plan: the studio's own Python environment, the node
+  files are never overwritten. Node packs are installed or updated only by the setup agent, at their tested versions and only
+  after your yes (`install_node_packs` / `update_node_packs`; with their Python packages, into ComfyUI's own Python). ComfyUI itself is
+  never updated by the agents: they tell you what is
+  missing and how to add it. (The installer does the same for what you agreed to in its plan: the studio's own Python environment, the node
   packs at their tested versions (`--install-node-packs`) and, if you chose it, a clean ComfyUI portable in the empty folder you made.)
 - **No secrets.** No login or token is needed; the agents don't ask for passwords or keys and don't store any.
 - **Your folders.** The agents never create folders on their own: make a folder for your films yourself and give its path
@@ -82,6 +89,17 @@ that runs in **router mode** (several models; the port is read from Hermes' `con
 server. A plain single-model llama-server cannot be unloaded (the studio never restarts it): on smaller cards, stop it yourself during long
 renders, or use Ollama. Set `H3R_LLAMACPP_PORT=0` if nothing should be sent to llama-server. With one fixed model (`-m`) the chat model stays loaded and the studio says so once; on a computer with 64 GB of RAM a smaller context (`--ctx-size`) leaves more room for renders. With `--api-key-file` the studio never reads the key, so it cannot pause the chat model: it says so once and offers a smaller context window or a shorter idle unload in the agent; render anyway only as a last choice, at the user's own request (it can freeze the computer). The context window sets the chat model's size in memory (a very large window can make a 35B model hold about 38 GB); on a computer that also renders, set a fixed, smaller window in the agent's settings.
 
+**Chat models we ran with the studio (measured; no smaller model was tested).**
+- Qwen4 35B-A3B (Q4_K_M, a file of about 37 GB) in Ollama with a 64k context, on a computer with a 96 GB graphics card: the model
+  the studio was tested with. When the agent raised its context window to about 500k tokens, the model held about 38 GB.
+- A computer with a 32 GB graphics card and a 36 GB model file: the model did not fit the card's own memory. The setup's
+  `recommend` now says how big the model file may be on your card and warns when it is bigger.
+- A unified-memory computer with the chat app's own managed llama-server: the chat model held about 55 GB, rising to about 58 GB
+  over an evening of work. That runtime sets the context window itself and unloads an idle model after 15 minutes.
+
+We have not run a smaller chat model with the studio, so we don't name one. The context window adds to the model's size in
+memory: on a computer that also renders, a fixed, smaller window is the first thing to try (section 5, `llm_context`).
+
 ## 3. Python environments
 **A. The studio environment** (Python 3.11 or newer): run `install_studio.py` (see "The easy way" above; without `--yes` it only shows
 its plan). It makes the environment `h3r_env` in a local folder that never syncs (`%LOCALAPPDATA%\H3R\` on Windows, `~/.local/share/h3r/` on Linux and DGX Spark; `--env` overrides) and picks the right pinned
@@ -103,10 +121,15 @@ torchaudio, sox and soxr have no Arm builds there, and the voice worker stands i
 By hand: follow https://github.com/QwenLM/Qwen3-TTS (`pip install qwen-tts`), add `librosa soundfile`, and set `H3R_QTTS_PY` to this
 environment's `python.exe`.
 
-**C. ffmpeg** is not in the pack. The setup uses one that is already on this computer (on the PATH, from winget, or the one inside
-ComfyUI's Python). If there is none, it installs one after your yes, from its original source: `winget install Gyan.FFmpeg` on Windows,
-else the LGPL build from FFmpeg-Builds on GitHub (checked by SHA-256, into `<films folder>/_studio/bin/`); on macOS `brew install ffmpeg`.
-Links and licences: `setup/ffmpeg_sources.json`. To use another ffmpeg, set `H3R_FFMPEG` to its path.
+**C. ffmpeg** is not part of the pack. The setup agent (`ffmpeg_setup`, also in the doctor) looks for one that runs on this computer:
+the `H3R_FFMPEG` setting, the path the setup recorded, the films folder's `_studio/bin/<platform>/`, ffmpeg on the PATH, winget's
+folder (Windows) and ComfyUI's own imageio-ffmpeg. A candidate counts only after its `ffmpeg -version` run works here; a copy inside
+another app's package folder (`Program Files\WindowsApps`) is skipped, because other programs may not start it. When none runs, the
+setup offers an install, only after your yes: Windows x64 with winget: `winget install Gyan.FFmpeg` (a GPL full build); Windows on
+Arm: the native LGPL v3 arm64 build by BtbN; other systems: the LGPL v3 static build by BtbN for your platform (no GPL parts such as
+x264; the studio encodes H.264 with OpenH264), checked against its sha256 and unpacked into `<films folder>/_studio/bin/<platform>/`
+with its licence; macOS with Homebrew: `brew install ffmpeg`. An installed ffmpeg is used only after its run check works. To use
+another ffmpeg, set `H3R_FFMPEG` to its path. Links and licences: `setup/ffmpeg_sources.json`.
 
 ## 4. Model files for the checks and voices (not in ComfyUI)
 | What | Where it goes (default) | Or set |
@@ -165,8 +188,10 @@ part of the pack.
 | `H3R_JOB_HEADROOM_GB` | 8 | the memory (GB) kept free on top of what a render needs before the chat model is paused; raise it if renders still run out of memory, lower it to keep the chat model loaded more often |
 | `H3R_LLM_NEED_GB` | 28 | how much memory (GB) the chat model needs when the studio cannot measure it (llama-server, or no size from Ollama); after a render the studio releases its render models when the chat model would not fit back next to `H3R_JOB_HEADROOM_GB`, so it can load again; set it to your chat model's size |
 | `H3R_MEM_FLOOR_GB` | 4 | below this much free memory (GB; Windows: the memory Windows can still hand out; other systems: the free RAM) a render that loads new models is not started, and the answer says why and what to do; a render whose models are already loaded still runs; `0` turns the floor and the check before a render starts off (the one-time question when Windows has little memory left still comes) |
+| `H3R_UNIFIED` | not set (measured) | `1` = this computer's GPU shares the system memory (unified memory), `0` = it has memory of its own; set it only when `status` or the doctor names the wrong one (their `memory` lines say how it was decided). Measured otherwise: a GPU that reports no memory of its own, an NVIDIA GPU next to an Arm processor, or a GPU as big as the RAM that the graphics driver reports as integrated |
+| `H3R_UNIFIED_IMAGE_NEED_GB` | 22 | unified memory only: the memory (GB) a picture job is expected to take before this computer has measured its own value |
 | `H3R_LLAMACPP_PORT` | from Hermes' `config.yaml`, else 8080 | llama-server in router mode to unload during renders (best-effort, untested); `0` = off |
-| `H3R_FFMPEG` | the ffmpeg the setup found or installed, else ffmpeg on the PATH | another ffmpeg (one with libx264 is used with crf as before) |
+| `H3R_FFMPEG` | the first ffmpeg that runs here (section 3, C: the recorded one, the films folder's `_studio/bin/<platform>/`, PATH, winget, ComfyUI's imageio-ffmpeg) | another ffmpeg (one with libx264 is used with crf as before) |
 | `H3R_QTTS_PY` / `H3R_QTTS_MODELS` | `h3r_voice_env` next to the studio environment (`%LOCALAPPDATA%\H3R\` on Windows, `~/.local/share/h3r/` on Linux and DGX Spark; `--env` overrides; set by the installer) / `<ComfyUI models>/h3r_tts` | voices |
 | `H3R_WAVLM_DIR`, `FACE_COMMERCIAL_DIR` | next to the scripts | check models |
 | `H3R_ASR_MODEL` | medium | Whisper model size |

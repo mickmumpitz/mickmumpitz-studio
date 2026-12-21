@@ -11,6 +11,7 @@ Rules, enforced here and not left to the model:
 Pure functions; mumpitz_studio_mcp.py wraps them as the import_file tool. Standard library + numpy + cv2 (the vbench venv)."""
 import hashlib
 import os
+import traceback
 import sys
 import re
 import shutil
@@ -130,25 +131,28 @@ def find_ffmpeg(fallback=None, home=None):
     """The ffmpeg to use (h3r_ffmpeg.find: the H3R_FFMPEG setting, the setup profile, an older install's bin/<platform>/, the films
     folder's _studio/bin/<platform>/, PATH, winget), then fallback. None if none exists. The pack ships no ffmpeg: the setup installs
     it after the user's yes."""
+    good = os.path.isfile
     try:
         import h3r_ffmpeg
+        good = h3r_ffmpeg._ok                    # exists, outside WindowsApps, and its -version run works
         p, _w = h3r_ffmpeg.find(home or os.environ.get("H3R_STUDIO_HOME"))
         if p:
             return p
     except Exception:  # noqa: BLE001
         pass
     env = os.environ.get("H3R_FFMPEG")
-    if env and os.path.isfile(env):
+    if env and good(env):
         return env
     exe = os.path.join(BIN_DIR, _platform_dir(), "ffmpeg.exe" if os.name == "nt" else "ffmpeg")
-    if os.path.isfile(exe):
+    if good(exe):
         if os.name != "nt" and not os.access(exe, os.X_OK):
             try:
                 os.chmod(exe, 0o755)
             except OSError:
                 pass
         return exe
-    return shutil.which("ffmpeg") or (fallback if fallback and os.path.isfile(fallback) else None) or env or fallback
+    w = shutil.which("ffmpeg")
+    return (w if w and good(w) else None) or (fallback if fallback and good(fallback) else None) or env or fallback
 
 
 _ENC = {}
@@ -369,3 +373,277 @@ def import_copy(path, dest_dir, clean_name, convert_to=None, ffmpeg=None):
     if _sha(path) != before:
         raise IOError("the original changed during import (it must never happen); please tell the pack author")
     return dst
+
+
+# ------------------------------------------------------------------ memory: does the GPU share the computer's memory?
+# One answer for the studio, the setup and the installer, with the reason. (A computer whose GPU shares the system memory reported
+# two nvidia-smi lines, a numeric total for the GPU and "[N/A]" for a second device; the old reading parsed both, failed on the
+# second and so saw neither unified memory nor graphics memory.) The GPU's own free memory is reported as a second pool next to
+# the system's commit, never folded into one number.
+def parse_smi(text):
+    """nvidia-smi "memory.free, memory.total" rows (MiB, noheader, nounits) -> [[free or None, total or None], ...]."""
+    rows = []
+    for line in (text or "").splitlines():
+        if not line.strip():
+            continue
+        vals = [x.strip() for x in line.split(",")]
+        num = [float(v) if v.replace(".", "", 1).isdigit() else None for v in (vals + [""])[:2]]
+        rows.append(num)
+    return rows
+
+
+def ram_total_gb():
+    try:
+        import psutil
+        return psutil.virtual_memory().total / 2 ** 30
+    except Exception:  # noqa: BLE001
+        pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            class _MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+                    (n, ctypes.c_ulonglong) for n in ("tp", "ap", "tpf", "apf", "tv", "av", "aev")]
+            ms = _MS()
+            ms.dwLength = ctypes.sizeof(_MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                return ms.tp / 2 ** 30
+        except Exception:  # noqa: BLE001
+            return None
+    try:
+        return next(int(x.split()[1]) for x in open("/proc/meminfo") if x.startswith("MemTotal")) / 2 ** 20
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def native_arm():
+    """True on an Arm processor (also when this Python runs emulated on Windows on Arm)."""
+    import platform
+    arch = (os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE") or platform.machine() or "").lower()
+    return arch in ("arm64", "aarch64") or platform.machine().lower() in ("arm64", "aarch64")
+
+
+_CUDA_INT = []
+
+
+def cuda_integrated():
+    """The CUDA driver's own answer (device attribute INTEGRATED): True / False, or None when the driver cannot be asked.
+    Asked only when nvidia-smi gives nothing; read once per process."""
+    if _CUDA_INT:
+        return _CUDA_INT[0]
+    val = None
+    try:
+        import ctypes
+        lib = ctypes.WinDLL("nvcuda.dll") if sys.platform == "win32" else ctypes.CDLL("libcuda.so.1")
+        if lib.cuInit(0) == 0:
+            n = ctypes.c_int(0)
+            if lib.cuDeviceGetCount(ctypes.byref(n)) == 0:
+                val = False
+                for i in range(n.value):
+                    dev, v = ctypes.c_int(0), ctypes.c_int(0)
+                    if lib.cuDeviceGet(ctypes.byref(dev), i) == 0 and lib.cuDeviceGetAttribute(ctypes.byref(v), 18, dev) == 0 and v.value:
+                        val = True
+    except Exception:  # noqa: BLE001
+        val = None
+    _CUDA_INT.append(val)
+    return val
+
+
+def unified_memory(rows, ram_gb=None, arm=False, override=None, profile_unified=None, integrated=None):
+    """(unified, how) from: H3R_UNIFIED (1/0, wins), the setup profile ("unified_memory": true), a device that reports no memory
+    of its own ([N/A]), an NVIDIA GPU next to an Arm processor, a GPU total between 85 % and 102 % of the computer's RAM (a shared
+    pool is never larger than the RAM: a 96 GB card next to 62 GB RAM is its own memory) when the CUDA driver also says the GPU is
+    integrated (not asked or no answer: a card of its own), and (without nvidia-smi) the driver's INTEGRATED attribute. integrated: True / False / None, or a function
+    asked only when needed."""
+    ov = str(override).strip().lower() if override not in (None, "") else ""
+    if ov in ("1", "true", "yes", "on"):
+        return True, "set with H3R_UNIFIED=1"
+    if ov in ("0", "false", "no", "off"):
+        return False, "set with H3R_UNIFIED=0"
+    if profile_unified is True:
+        return True, "the setup found unified memory (setup profile)"
+    ask = integrated if callable(integrated) else (lambda: integrated)
+    if not rows:
+        if ask():
+            return True, "the graphics driver reports an integrated GPU"
+        return False, "no NVIDIA GPU found"
+    if any(r[1] is None for r in rows):
+        return True, "a GPU device reports no memory of its own ([N/A])"
+    if arm:
+        return True, "an NVIDIA GPU next to an Arm processor"
+    tot = max(r[1] for r in rows) / 1024
+    if ram_gb and 0.85 * ram_gb <= tot <= 1.02 * ram_gb:
+        # (a 32 GB card next to 32 GB of RAM is in this range too): the same size alone is not enough, the driver has to say so
+        a = ask()
+        if a is False:
+            return False, f"the GPU has {tot:.0f} GB of its own (the graphics driver reports a separate card)"
+        if a is None:
+            return False, (f"the GPU has {tot:.0f} GB, about the computer's RAM ({ram_gb:.0f} GB), but the graphics driver could "
+                           "not be asked: taken as a card of its own (H3R_UNIFIED=1 says it shares the memory)")
+        return True, f"the GPU's memory ({tot:.0f} GB) is about the computer's RAM ({ram_gb:.0f} GB) and the driver reports it as integrated"
+    return False, f"the GPU has {tot:.0f} GB of its own"
+
+
+def gpu_memory(profile_unified=None, smi_text=None, timeout=20):
+    """{gpu_free, gpu_total (GB, the devices that report numbers, together; None when none does), gpu_max_total (the largest
+    single device), unified, unified_how, gpus}."""
+    if smi_text is None:
+        try:
+            smi_text = subprocess.run(["nvidia-smi", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+                                      capture_output=True, text=True, timeout=timeout).stdout
+        except Exception:  # noqa: BLE001
+            smi_text = ""
+    rows = parse_smi(smi_text)
+    num = [r for r in rows if r[0] is not None and r[1] is not None]
+    uni, how = unified_memory(rows, ram_total_gb(), native_arm(), os.environ.get("H3R_UNIFIED"), profile_unified, cuda_integrated)
+    return {"gpu_free": round(sum(r[0] for r in num) / 1024, 1) if num else None,
+            "gpu_total": round(sum(r[1] for r in num) / 1024, 1) if num else None,
+            "gpu_max_total": round(max(r[1] for r in num) / 1024, 1) if num else None,      # the largest single device
+            "unified": uni, "unified_how": how, "gpus": len(rows)}
+
+
+def commit_free_gb():
+    """Windows: the commit the system can still hand out, in GB; elsewhere the available RAM; None when unreadable."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class _MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+                    (n, ctypes.c_ulonglong) for n in ("tp", "ap", "tpf", "apf", "tv", "av", "aev")]
+            ms = _MS()
+            ms.dwLength = ctypes.sizeof(_MS)
+            return ms.apf / 2 ** 30 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)) else None
+        import psutil
+        return psutil.virtual_memory().available / 2 ** 30
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def memory_line(profile_unified=None):
+    """One plain line for status / doctor: unified or not (and why), the GPU's pool and the system's free memory."""
+    g = gpu_memory(profile_unified)
+    cf = commit_free_gb()
+    out = {"unified": ("yes" if g["unified"] else "no") + f" ({g['unified_how']})",
+           "gpu_pool": None if g["gpu_free"] is None else f"{g['gpu_free']:.1f} of {g['gpu_total']:.1f} GB free (as the GPU reports it)",
+           "system_free": None if cf is None else f"{cf:.1f} GB" + (" (Windows commit)" if sys.platform == "win32" else " (available RAM)")}
+    if profile_unified is not None:      # the setup profile's finding next to what the hardware says now
+        hw = gpu_memory(None)
+        out["setup_profile"] = "unified memory" if profile_unified else "not unified"
+        out["hardware_now"] = ("unified" if hw["unified"] else "not unified") + f" ({hw['unified_how']})"
+        if bool(hw["unified"]) != bool(profile_unified):
+            out["mismatch"] = ("The setup profile and the hardware reading differ; the memory check follows "
+                               + ("the profile (unified)" if profile_unified else "the hardware reading")
+                               + ". If this computer changed, run the setup's recommend and save_profile again.")
+    return out
+
+
+# ------------------------------------------------------------------ tool errors: the whole story in errors.log
+# A tool error used to come back as "Type: message" only, with no traceback anywhere: the cause could not be found afterwards.
+_SECRET_KEY = re.compile(r"key|token|secret|passw|auth|cookie|credential", re.I)
+_SECRET_VAL = re.compile(r"\b(hf_[A-Za-z0-9]{8,}|sk-[A-Za-z0-9_-]{8,}|gh[pous]_[A-Za-z0-9]{8,}|Bearer\s+\S+)")
+ERRORS_LOG_MAX = 2 * 1024 * 1024
+ERROR_TELL_AGENT = ("A studio error: its details are logged in errors.log (errors_log). Tell the user plainly what failed (the error line) "
+                    "and offer to send them that log file. Do not guess causes (antivirus, user accounts, permissions, the computer) "
+                    "that the error and the log do not show.")
+
+
+def scrub_args(a, depth=0):
+    """Tool arguments for a log: secret-looking keys and values hidden, long texts cut."""
+    if depth > 4:
+        return "..."
+    if isinstance(a, dict):
+        return {k: ("<hidden>" if _SECRET_KEY.search(str(k)) else scrub_args(v, depth + 1)) for k, v in a.items()}
+    if isinstance(a, (list, tuple)):
+        return [scrub_args(v, depth + 1) for v in list(a)[:30]]
+    if isinstance(a, str):
+        s = _SECRET_VAL.sub("<hidden>", a)
+        return s if len(s) <= 400 else s[:400] + "..."
+    return a
+
+
+def error_where(exc, n=3):
+    """The last n frames of exc as 'file:line:function'."""
+    try:
+        return [f"{os.path.basename(f.filename)}:{f.lineno}:{f.name}" for f in traceback.extract_tb(exc.__traceback__)[-n:]]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def log_error(path, tool, args, exc):
+    """Append the time, the tool, its arguments (no secrets) and the full traceback to path (errors.log; the old one moves to
+    errors_prev.log past 2 MB). A folder that cannot be written: the system temp folder. -> {error_where, errors_log}."""
+    import datetime as _dt
+    import json as _json
+    import tempfile as _tf
+    text = (f"===== {_dt.datetime.now().isoformat(timespec='seconds')}  tool: {tool}\n"
+            f"args: {_json.dumps(scrub_args(args or {}), ensure_ascii=False, default=str)}\n"
+            + _SECRET_VAL.sub("<hidden>", "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))) + "\n")
+    for p in (path, os.path.join(_tf.gettempdir(), "h3r_errors.log")):
+        if not p:
+            continue
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            if os.path.isfile(p) and os.path.getsize(p) > ERRORS_LOG_MAX:
+                os.replace(p, os.path.join(os.path.dirname(p), "errors_prev.log"))
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(text)
+            return {"error_where": error_where(exc), "errors_log": p}
+        except OSError:
+            continue
+    return {"error_where": error_where(exc), "errors_log": None}
+
+
+def started_program(exc):
+    """The program a failed start was for (an OSError raised while starting a subprocess), or None."""
+    if not isinstance(exc, OSError):
+        return None
+    prog, tb = None, exc.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_name == "_execute_child":
+            loc = tb.tb_frame.f_locals
+            a = loc.get("executable") or loc.get("args")
+            if isinstance(a, (list, tuple)):
+                a = a[0] if a else None
+            if isinstance(a, bytes):
+                a = a.decode(errors="replace")
+            if a:
+                a = str(a).strip()
+                prog = a[1:a.index('"', 1)] if a.startswith('"') and '"' in a[1:] else (a if os.path.exists(a) else a.split(" ")[0])
+        tb = tb.tb_next
+    return prog
+
+
+def error_answer(path, tool, args, exc):
+    """The tool answer for an unexpected error: the error line, where it happened, the log, and what to tell the user. A program
+    that could not be started (ffmpeg above all) is named plainly."""
+    info = log_error(path, tool, args, exc)
+    out = {"ok": False, "error": f"{type(exc).__name__}: {exc}", "error_where": info["error_where"], "errors_log": info["errors_log"],
+           "tell_agent": ERROR_TELL_AGENT}
+    prog = started_program(exc)
+    if prog:
+        ff = "ffmpeg" in os.path.basename(prog).lower()
+        out["error"] = (f"{'ffmpeg' if ff else 'the program'} at {prog} can't be run on this computer ({type(exc).__name__}: {exc})")
+        out["tell_agent"] = (("Tell the user plainly that ffmpeg could not be started, and offer the setup's ffmpeg_setup: it checks "
+                              "that an ffmpeg really runs and offers an install after a yes. " if ff else
+                              "Tell the user plainly which program could not be started. ")
+                             + "Offer to send errors.log; do not guess other causes.")
+    return out
+
+
+_DOTDOT = re.compile(r"(^|[\\/])\.\.([\\/]|$)")
+
+
+def norm_paths(x):
+    """Every path-like text in an answer without '..' parts (a 'characters\\S01\\..\\Woman' once reached the chat)."""
+    if isinstance(x, dict):
+        return {k: norm_paths(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [norm_paths(v) for v in x]
+    if isinstance(x, str) and "\n" not in x and len(x) < 1000 and _DOTDOT.search(x):
+        pre = "MEDIA:" if x.startswith("MEDIA:") else ""
+        body = x[len(pre):]
+        if os.path.isabs(body) or re.match(r"^[A-Za-z]:[\\/]", body):
+            return pre + os.path.normpath(body)
+    return x
