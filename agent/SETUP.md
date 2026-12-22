@@ -15,8 +15,8 @@ downloaded, and whether the language model stays loaded. Nothing is created or i
 torch (cu130) when it finds an NVIDIA GPU. The sections below are the same steps by hand.
 With an existing ComfyUI, the installer also looks through its models folders (including `extra_model_paths.yaml`; read only, nothing is moved) and tells you which models are already there, which sit in a wrong folder and which are still needed.
 
-**Skills first (optional):** `hermes skills install <owner>/<repo>/skills/mumpitz-setup` (owner and repo as in this repository's
-address) puts the setup guide into Hermes without the pack. Then say *"set up Mickmumpitz Studio"*: the skill asks where the pack folder is
+**Skills first (optional):** `hermes skills install mickmumpitz/mickmumpitz-studio/skills/mumpitz-setup`
+puts the setup guide into Hermes without the pack. Then say *"set up Mickmumpitz Studio"*: the skill asks where the pack folder is
 (download or clone this repository first), shows you the plan and installs the tools and the other two skills after your yes. The
 skills alone are only the instructions; the tools, workflows and example cast are in this repository.
 

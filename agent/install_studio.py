@@ -43,7 +43,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Exact versions from the environments these checks ran in: the studio env (Python 3.12) for numpy, opencv, onnxruntime,
 # pillow, transformers and torch; faster-whisper from the env the spoken-word check ran in; soundfile from the voice env.
 PACKAGES = ["numpy==2.5.4", "opencv-python==5.0.0.93", "onnxruntime==1.31.1", "pillow==13.0.0", "faster-whisper==1.2.1",
-            "transformers==5.22.2", "soundfile==0.14.0"]
+            "transformers==5.22.2", "soundfile==0.14.0",
+            "psutil==7.2.2"]        # psutil: h3r_comfy.py (start / stop / restart of the studio's own ComfyUI)
 TORCH = "torch==2.14.1"
 TORCH_CUDA_INDEX = "https://download.pytorch.org/whl/cu130"      # our tested build: 2.14.1+cu130
 SKILLS = ("mumpitz-setup", "mumpitz-studio", "h3r-workflows")
