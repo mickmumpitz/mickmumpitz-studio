@@ -5,7 +5,7 @@
 11 ComfyUI workflows, prompt presets, an example cast and a beta AI agent that take you from an idea to a finished,
 upscaled shot with consistent characters, voices and a real-camera look.
 
-Version 1 · 2026-12-18 · by [Mickmumpitz](https://github.com/mickmumpitz)
+Version 1 · 2026-12-22 · by [Mickmumpitz](https://github.com/mickmumpitz)
 
 > [!NOTE]
 > **This runs on a local AI.** The agent works in Hermes with a chat model on your own computer. That is less steady and slower
@@ -62,13 +62,14 @@ layout mode (beta, needs Blender). Details: [workflow guide](workflows/README.md
 
 ## Hardware
 
-| VRAM | Status |
-|---|---|
-| 48 GB and more | tested (RTX PRO 6000) |
-| 32–47 GB | tested (RTX 5090) |
-| 24–31 GB | community numbers; turbo mode recommended |
-| 12–23 GB | community numbers; smaller video size, drafts |
-| under 12 GB | not supported |
+| Tier | VRAM | Status |
+|---|---|---|
+| large | 48 GB and more | tested (RTX PRO 6000, 96 GB) |
+| standard | 32–47 GB | tested (RTX 5090, 32 GB) |
+| medium | 24–31 GB | community numbers; turbo mode recommended |
+| low | 16–23 GB | community numbers; turbo mode, 0.75x video size, 5 s clips |
+| minimum | 12–15 GB | community numbers; 0.5x video size, drafts only |
+| – | under 12 GB | not supported; use a cloud GPU |
 
 System RAM: 64 GB recommended, 32 GB minimum. A 5-second clip takes about 2 to 6 minutes on an RTX PRO 6000 and about
 10 to 14 minutes on an RTX 5090, including model loading. More numbers are in the [workflow guide](workflows/README.md).
